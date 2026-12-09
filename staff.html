@@ -4,7 +4,6 @@ const $=id=>document.getElementById(id), endpoint='https://rakbshbellbykcorwbai.
 window.initStaffVerification=()=>{
  const container=$('turnstile-container');
  if(!window.turnstile){container.textContent='Security widget unavailable.';return;}
-  $('turnstile-container').textContent='Loading security verification…';
   widgetId=window.turnstile.render('#turnstile-container',{
    sitekey:'0x4AAAAAAGm8ZZiGFvthfRTg',
    action:'staff_attendance',
