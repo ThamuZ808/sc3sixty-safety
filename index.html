@@ -50,11 +50,46 @@ $('tabletForm').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.query
 app.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{if(!confirm('Revoke this tablet?'))return;b.disabled=true;try{unwrap(await client.rpc('revoke_attendance_tablet',{p_id:b.dataset.revoke}));await load();}catch(err){alert(err.message);b.disabled=false;}});
 }
 function renderStaffQR(){app.innerHTML='<h1>Staff Attendance QR Code</h1><div class="card" style="text-align:center"><h2>Clock In / Clock Out</h2><div id="staffQRGraphic" style="display:flex;justify-content:center"></div><p>Scan to record your attendance.</p><button id="staffQRPrint">Print QR Code</button></div>';new QRCode($('staffQRGraphic'),{text:'https://thamuz808.github.io/sc3sixty-safety/staff.html',width:240,height:240});$('staffQRPrint').onclick=()=>{const canvas=$('staffQRGraphic').querySelector('canvas');if(!canvas)return;const w=window.open('','_blank');if(!w)return alert('Allow pop-ups to print');w.document.write('<title>Staff Attendance</title><body style="text-align:center;font:24px system-ui;padding:40px"><h1>SC3SIXTY Staff Attendance</h1><img width="320" src="'+canvas.toDataURL()+'"><p>Scan to clock in or clock out.</p></body>');w.document.close();w.onload=()=>w.print();};}
+let attendanceSelectedDay=null;
 async function renderAttendance(token,staff){
-const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Melbourne',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const [profiles,rows]=await Promise.all([client.from('staff_attendance_profiles').select('staff_id,attendance_enabled'),client.from('staff_attendance').select('*').or('work_date.eq.'+today+',effective_out.is.null')]).then(rs=>rs.map(unwrap));if(token!==generation)return;
-const enabled=new Set(profiles.filter(p=>p.attendance_enabled).map(p=>p.staff_id)), map=new Map(rows.map(r=>[r.staff_id,r]));const list=staff.filter(s=>(s.active&&enabled.has(s.id))||map.has(s.id));const status=s=>!map.has(s.id)?'Not Clocked In':map.get(s.id).effective_out?'Clocked Out':'On Site';const time=t=>t?new Date(t).toLocaleString('en-AU',{timeZone:'Australia/Melbourne',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'—';
-app.innerHTML=`<div class="dashboard-heading-row"><h1 class="dashboard-heading">Attendance</h1><button class="page-refresh">Refresh</button></div><p class="muted">${esc(today)}</p><div class="grid">${['On Site','Clocked Out','Not Clocked In'].map(k=>`<div class="card"><div class="metric">${list.filter(s=>status(s)===k).length}</div>${k}</div>`).join('')}</div>${list.map(s=>{const r=map.get(s.id);return `<div class="card"><div class="line"><b>${esc(s.name)}</b><span>${status(s)}</span></div><p>Clock In: ${time(r?.effective_in)}<br>Clock Out: ${time(r?.effective_out)}</p></div>`;}).join('')||'<div class="card">No staff enabled for attendance.</div>'}`;
+const tz='Australia/Melbourne',dayKey=t=>new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(t),today=dayKey(new Date());
+let day=attendanceSelectedDay||today,rows=[],requestId=0;
+const midnight=d=>{for(const offset of ['+10:00','+11:00']){const t=Date.parse(d+'T00:00:00'+offset);if(dayKey(new Date(t))===d&&new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(t)==='00:00')return t;}throw Error('Unable to determine Melbourne date');};
+const names=new Map(staff.map(s=>[s.id,s.name]));
+const fmt=t=>new Date(t).toLocaleTimeString('en-AU',{timeZone:tz,hour:'numeric',minute:'2-digit'});
+const duration=ms=>{const m=Math.floor(Math.max(0,ms)/60000);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';};
+app.innerHTML='<div class="dashboard-heading-row"><h1 class="dashboard-heading">Attendance</h1><button type="button" id="attendanceRefresh">Refresh</button></div><div class="card"><div class="week-nav" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><button type="button" id="attendancePrev" aria-label="Previous day">‹</button><b id="attendanceDate"></b><button type="button" id="attendanceNext" aria-label="Next day">›</button></div><button type="button" id="attendanceToday" style="display:block;margin:10px auto 0">Today</button></div><div class="grid dashboard-metrics"><div class="card"><div class="metric" id="attendanceCount" style="color:#187647">—</div>Currently Clocked In</div><div class="card"><div class="metric" id="attendanceHours">—</div>Total Hours Today</div></div><div class="card"><h2>Daily Attendance Timeline</h2><p class="muted" id="attendanceNotice" role="status">Loading attendance…</p><div id="attendanceTimeline" style="overflow-x:auto"></div><div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin-top:12px"><span><span style="color:#249567">■</span> Clocked in</span><span><span style="color:#8795a8">■</span> Clocked out</span><span><span style="color:#d54c45">┊</span> Current time</span></div><p class="muted" id="attendanceDetail" aria-live="polite"></p></div>';
+const root=$('attendanceTimeline');
+const active=()=>token===generation&&root.isConnected;
+function draw(){
+if(!active())return;
+const now=Date.now(),lo=midnight(day),hi=midnight(shiftDay(day,1)),isToday=day===dayKey(new Date(now));
+const data=rows.map(r=>({r,start:Math.max(lo,Date.parse(r.effective_in)),end:Math.min(hi,r.effective_out?Date.parse(r.effective_out):now),open:!r.effective_out&&isToday})).filter(x=>Number.isFinite(x.start)&&Number.isFinite(x.end)&&x.end>=x.start&&x.start<hi).sort((a,b)=>a.start-b.start);
+$('attendanceCount').textContent=isToday?data.filter(x=>x.open).length:'—';
+$('attendanceHours').textContent=duration(data.reduce((s,x)=>s+x.end-x.start,0));
+$('attendanceHours').nextSibling.textContent=isToday?'Total Hours Today':'Total Hours';
+if(!data.length){root.innerHTML='<p class="muted">No attendance recorded '+(isToday?'today.':'on this day.')+'</p>';$('attendanceDetail').textContent='';return;}
+const base=lo+5*3600000,finish=lo+18*3600000;
+const min=Math.max(lo,Math.min(base,...data.map(x=>lo+Math.floor((x.start-lo)/3600000)*3600000)));
+const max=Math.min(hi,Math.max(finish,...data.map(x=>lo+Math.ceil((x.end-lo)/3600000)*3600000),isToday?lo+Math.ceil((now-lo)/3600000)*3600000:finish));
+const W=760,L=150,R=16,H=48+data.length*38,X=t=>L+(t-min)/(max-min)*(W-L-R);
+let svg='<svg role="group" aria-label="Staff attendance timeline" viewBox="0 0 '+W+' '+H+'" style="width:100%;min-width:650px;display:block;font:13px system-ui">';
+for(let t=min;t<=max;t+=3600000){const x=X(t);svg+='<line x1="'+x+'" x2="'+x+'" y1="26" y2="'+(H-18)+'" stroke="#dce3e9"/><text x="'+x+'" y="18" text-anchor="middle" fill="#536575" font-size="11">'+esc(fmt(t).replace(':00',''))+'</text>';}
+data.forEach((x,i)=>{const y=32+i*38,n=names.get(x.r.staff_id)||'Staff member',a=X(x.start),b=X(x.end),w=Math.max(2,b-a),label=duration(x.end-x.start);svg+='<text x="4" y="'+(y+17)+'" fill="#182c3e"><title>'+esc(n)+'</title>'+esc(n.length>20?n.slice(0,19)+'…':n)+'</text><rect x="'+L+'" y="'+y+'" width="'+(W-L-R)+'" height="26" rx="5" fill="#f1f4f7"/><g tabindex="0" role="button" data-attendance-row="'+i+'" aria-label="'+esc(n+' '+label)+'" style="cursor:pointer"><title>'+esc(n+' · '+fmt(x.start)+' – '+fmt(x.end)+' · '+label)+'</title><rect x="'+a+'" y="'+y+'" width="'+w+'" height="26" rx="5" fill="'+(x.open?'#249567':'#8795a8')+'"/>'+(w>68?'<text x="'+(a+w/2)+'" y="'+(y+17)+'" text-anchor="middle" fill="white" font-size="12">'+label+'</text>':'')+'</g>';});
+if(isToday&&now>=min&&now<=max){const x=X(now);svg+='<line x1="'+x+'" x2="'+x+'" y1="25" y2="'+(H-15)+'" stroke="#d54c45" stroke-width="2" stroke-dasharray="5 4" pointer-events="none"/><text x="'+Math.min(W-25,Math.max(L+15,x))+'" y="'+(H-2)+'" fill="#d54c45" text-anchor="middle" font-size="11">Now</text>';}
+root.innerHTML=svg+'</svg>';
+root.querySelectorAll('[data-attendance-row]').forEach(g=>{const show=()=>{const x=data[Number(g.dataset.attendanceRow)];$('attendanceDetail').textContent=(names.get(x.r.staff_id)||'Staff member')+' · Clock in: '+fmt(Date.parse(x.r.effective_in))+' · Clock out: '+(x.r.effective_out?fmt(Date.parse(x.r.effective_out)):'Still clocked in')+' · '+duration(x.end-x.start)+' on selected day';};g.onclick=show;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show();}};});
+}
+async function refresh(){
+const id=++requestId,d=day,lo=midnight(d),hi=midnight(shiftDay(d,1));
+$('attendanceDate').textContent=new Date(lo).toLocaleDateString('en-AU',{timeZone:tz,dateStyle:'full'});
+$('attendanceNext').disabled=d>=dayKey(new Date());
+try{let result=[];for(let offset=0;;offset+=500){const batch=unwrap(await client.from('staff_attendance').select('id,staff_id,effective_in,effective_out').lt('effective_in',new Date(hi).toISOString()).or('effective_out.is.null,effective_out.gt.'+new Date(lo).toISOString()).order('id').range(offset,offset+499));if(!active()||id!==requestId)return;result.push(...batch);if(batch.length<500)break;}rows=result;$('attendanceNotice').textContent='Elapsed hours before breaks and payroll rounding.';draw();}catch(e){if(active()&&id===requestId){$('attendanceNotice').textContent='Attendance unavailable: '+e.message;$('attendanceCount').textContent='—';$('attendanceHours').textContent='—';root.innerHTML='';}}
+}
+function selectDay(d){day=d;attendanceSelectedDay=d;rows=[];root.innerHTML='';$('attendanceCount').textContent='—';$('attendanceHours').textContent='—';$('attendanceDetail').textContent='';$('attendanceNotice').textContent='Loading attendance…';refresh();}
+$('attendancePrev').onclick=()=>selectDay(shiftDay(day,-1));$('attendanceNext').onclick=()=>{if(day<dayKey(new Date()))selectDay(shiftDay(day,1));};$('attendanceToday').onclick=()=>selectDay(dayKey(new Date()));$('attendanceRefresh').onclick=refresh;
+await refresh();
+if(active()){const timer=setInterval(()=>{if(!active()){clearInterval(timer);return;}if(!document.hidden)refresh();},30000);}
 }
 async function renderStaffRegister(token,staff){
 const rows=unwrap(await client.from('staff_attendance_profiles').select('staff_id,employment_type,attendance_enabled'));if(token!==generation)return;
