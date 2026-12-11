@@ -61,7 +61,7 @@ async function openStaffPortal(button){
   clearTimeout(resetTimer);
   lock(true);
   button.textContent='Opening Portal…';
-  let destination='index.html?clock-in=unavailable';
+  let destination='index.html?clock-in=unavailable&v=supervisor-pin';
   try {
     sessionStorage.removeItem('sc3_portal_handoff');
     const d=await send({action:'portal_transfer_issue',staff_id:$('staff').value,pin:$('pin').value});
@@ -73,7 +73,7 @@ async function openStaffPortal(button){
         securityUntil:sessionExp,
         expiresAt:Date.now()+d.expires_in*1000
       }));
-      destination='index.html?clock-in=handoff';
+      destination='index.html?clock-in=handoff&v=supervisor-pin';
     }
   }catch{
     // The portal will open its sign-in screen if the transfer is unavailable.
