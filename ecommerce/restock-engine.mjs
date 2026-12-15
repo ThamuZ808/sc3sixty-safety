@@ -1,7 +1,7 @@
 // Pure preview calculator. No network or order writes.
 // Stock is keyed by warehouse + customer + SKU; quantities in mapped source UOM.
 export function planRestock({customer, mappings, demands, stock}) {
- const remaining=new Map(Object.entries(stock)), picks=[], receipts=[], pending=[], errors=[];
+ const remaining=new Map(Object.entries(stock)), picks=[], receipts=[], pending=[], errors=[], incoming=new Map();
  const integer=(n)=>Number.isSafeInteger(n)&&n>=0;
  const key=(w,c,s)=>JSON.stringify([w,c,s]);
  const take=(ledger,w,c,s,n,uom,lines)=>{const k=key(w,c,s),available=ledger.get(k);if(!integer(available))throw Error('Missing stock: '+s);const qty=Math.min(n,available);ledger.set(k,available-qty);if(qty)lines.push({warehouse:w,customer:c,sku:s,quantity:qty,uom});return n-qty;};
@@ -14,7 +14,7 @@ export function planRestock({customer, mappings, demands, stock}) {
   if(!customer.restock_enabled||!m||!['standard','bundle'].includes(m.mapping_type)){errors.push({sku,reason:'Restock not configured'});continue;}
   const x=m.config,v=x.catalogue_validation;
   if(!v||!Array.isArray(v.issues)||v.issues.length){errors.push({sku,reason:'Catalogue review required'});continue;}
-  const trial=new Map(remaining), lines=[], replenishment=[];
+  const trial=new Map(remaining), future=new Map(incoming), lines=[], replenishment=[], incomingPicks=[];
   try{
    let output;
    if(m.mapping_type==='standard'){
@@ -37,22 +37,28 @@ export function planRestock({customer, mappings, demands, stock}) {
       if(fallback&&fallback.config.catalogue_validation?.issues?.length===0)short=take(trial,'b2b',bulk,fallback.config.fallback_source_sku,short,'CTN',lines);
      }
      if(short&&internal&&ec==='ORGANICA BEVERAGES ECOMMERCE'){
+      const k=key('ecommerce',ec,a.sku), reserved=Math.min(short,future.get(k)||0);
+      if(reserved){future.set(k,(future.get(k)||0)-reserved);incomingPicks.push({warehouse:'ecommerce',customer:ec,sku:a.sku,quantity:reserved,uom:'UNIT'});short-=reserved;}
+      if(!short)continue;
       const rule=customer.review_config, source=a.sku.replace(/-BULK$/,'-16'),pallets=Math.ceil(short/rule.output_4packs);
       const cartons=pallets*rule.pallet_cartons, transfer=[];
       if(take(trial,'b2b',bulk,source,cartons,'CTN',transfer))throw Error('Insufficient full B2B pallets: '+source);
       replenishment.push({source:transfer[0],receiving:{warehouse:'ecommerce',customer:ec,sku:a.sku,quantity:pallets*rule.output_4packs,uom:'UNIT'},required:short});
+      future.set(k,(future.get(k)||0)+pallets*rule.output_4packs-short);
+      incomingPicks.push({warehouse:'ecommerce',customer:ec,sku:a.sku,quantity:short,uom:'UNIT'});
       short=0;
      }
      if(short)throw Error('Insufficient component: '+a.sku+' ('+short+')');
     }
    }
-   if(replenishment.length){
+   if(replenishment.length||incomingPicks.length){
     // Reserve existing components and proposed transfers for this preview; no assembly order until received.
-    pending.push({sku,quantity:output,assemblyPicks:lines,replenishment,reason:'Wait for component receipt'});
+    pending.push({sku,quantity:output,assemblyPicks:lines,incomingPicks,replenishment,reason:'Wait for component receipt'});
    }else{picks.push(...lines);receipts.push({warehouse:'ecommerce',customer:ec,sku,quantity:output,uom:x.receiving_uom||'CTN',requested:n});}
    for(const [k,v] of trial)remaining.set(k,v);
+   for(const [k,v] of future)incoming.set(k,v);
   }catch(e){errors.push({sku,reason:e.message});}
  }
  const grouped=new Map();for(const line of picks){const k=key(line.warehouse,line.customer,line.sku);const prev=grouped.get(k);if(prev)prev.quantity+=line.quantity;else grouped.set(k,{...line});}
- return {picks:[...grouped.values()],receipts,pending,errors,remaining:Object.fromEntries(remaining),previewOnly:true};
+ return {picks:[...grouped.values()],receipts,pending,errors,remaining:Object.fromEntries(remaining),incomingRemaining:Object.fromEntries(incoming),previewOnly:true};
 }
