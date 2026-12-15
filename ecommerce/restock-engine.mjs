@@ -1,6 +1,6 @@
 // Pure preview calculator. No network or order writes.
 // Stock is keyed by warehouse + customer + SKU; quantities in mapped source UOM.
-export function planRestock({customer, mappings, demands, stock, incomingStock={}}) {
+export function planRestock({customer, mappings, demands, stock, incomingStock={},allowCascade=true}) {
  const remaining=new Map(Object.entries(stock)), picks=[], receipts=[], pending=[], errors=[], incoming=new Map(Object.entries(incomingStock));
  const integer=(n)=>Number.isSafeInteger(n)&&n>=0;
  const key=(w,c,s)=>JSON.stringify([w,c,s]);
@@ -36,7 +36,7 @@ export function planRestock({customer, mappings, demands, stock, incomingStock={
       const fallback=mappings.find(z=>z.ecom_customer===ec&&z.mapping_type==='standard'&&z.config.source_sku===a.sku&&z.config.fallback_source_sku&&z.config.catalogue_validation?.issues?.length===0);
       if(fallback&&fallback.config.catalogue_validation?.issues?.length===0)short=take(trial,'b2b',bulk,fallback.config.fallback_source_sku,short,'CTN',lines);
      }
-     if(short&&internal&&ec==='ORGANICA BEVERAGES ECOMMERCE'){
+     if(short&&internal&&ec==='ORGANICA BEVERAGES ECOMMERCE'&&allowCascade){
       const k=key('ecommerce',ec,a.sku), reserved=Math.min(short,future.get(k)||0);
       if(reserved){future.set(k,(future.get(k)||0)-reserved);incomingPicks.push({warehouse:'ecommerce',customer:ec,sku:a.sku,quantity:reserved,uom:'UNIT'});short-=reserved;}
       if(!short)continue;
