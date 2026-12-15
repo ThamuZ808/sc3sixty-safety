@@ -1,10 +1,10 @@
 // Pure preview calculator. No network or order writes.
 // Stock is keyed by warehouse + customer + SKU; quantities in mapped source UOM.
 export function planRestock({customer, mappings, demands, stock, incomingStock={},allowCascade=true}) {
- const remaining=new Map(Object.entries(stock)), picks=[], receipts=[], pending=[], errors=[], incoming=new Map(Object.entries(incomingStock));
+ const missingStock=new Set();const remaining=new Map(Object.entries(stock)), picks=[], receipts=[], pending=[], errors=[], incoming=new Map(Object.entries(incomingStock));
  const integer=(n)=>Number.isSafeInteger(n)&&n>=0;
  const key=(w,c,s)=>JSON.stringify([w,c,s]);
- const take=(ledger,w,c,s,n,uom,lines)=>{const k=key(w,c,s),available=ledger.get(k);if(!integer(available))throw Error('Missing stock: '+s);const qty=Math.min(n,available);ledger.set(k,available-qty);if(qty)lines.push({warehouse:w,customer:c,sku:s,quantity:qty,uom});return n-qty;};
+ const take=(ledger,w,c,s,n,uom,lines)=>{const k=key(w,c,s),available=ledger.get(k);if(!integer(available)){missingStock.add(k);throw Error('Missing stock: '+s);}const qty=Math.min(n,available);ledger.set(k,available-qty);if(qty)lines.push({warehouse:w,customer:c,sku:s,quantity:qty,uom});return n-qty;};
  const bulk=customer.bulk_customer, ec=customer.ecom_customer;
  const seen=new Set();
  for(const demand of demands){
@@ -60,5 +60,5 @@ export function planRestock({customer, mappings, demands, stock, incomingStock={
   }catch(e){errors.push({sku,reason:e.message});}
  }
  const grouped=new Map();for(const line of picks){const k=key(line.warehouse,line.customer,line.sku);const prev=grouped.get(k);if(prev)prev.quantity+=line.quantity;else grouped.set(k,{...line});}
- return {picks:[...grouped.values()],receipts,pending,errors,remaining:Object.fromEntries(remaining),incomingRemaining:Object.fromEntries(incoming),previewOnly:true};
+ return {picks:[...grouped.values()],receipts,pending,errors,missingStock:[...missingStock],remaining:Object.fromEntries(remaining),incomingRemaining:Object.fromEntries(incoming),previewOnly:true};
 }
