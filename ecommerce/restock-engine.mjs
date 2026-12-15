@@ -32,8 +32,8 @@ export function planRestock({customer, mappings, demands, stock, incomingStock={
      const required=output*a.qty/a.units_per_source_carton;
      if(!integer(required)||!required)throw Error('Recipe requires partial source carton');
      let short=take(trial,internal?'ecommerce':'b2b',internal?ec:bulk,a.sku,required,internal?x.component_uom:'CTN',lines);
-     if(short&&!internal&&ec==='TOA ECOMMERCE'&&/^T300[1-6]0C$/.test(a.sku)){
-      const fallback=mappings.find(z=>z.ecom_customer===ec&&z.config.source_sku===a.sku&&z.config.fallback_source_sku);
+     if(short&&!internal){
+      const fallback=mappings.find(z=>z.ecom_customer===ec&&z.mapping_type==='standard'&&z.config.source_sku===a.sku&&z.config.fallback_source_sku&&z.config.catalogue_validation?.issues?.length===0);
       if(fallback&&fallback.config.catalogue_validation?.issues?.length===0)short=take(trial,'b2b',bulk,fallback.config.fallback_source_sku,short,'CTN',lines);
      }
      if(short&&internal&&ec==='ORGANICA BEVERAGES ECOMMERCE'){
