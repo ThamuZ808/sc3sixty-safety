@@ -180,9 +180,8 @@ function openPortalLeave(){const d=portalDialog('Request Leave','<form><label>Le
 
 async function openPinTasks(identity){const dialog=document.createElement('dialog');dialog.style.cssText='width:min(92vw,600px);max-height:85vh;overflow:auto;border:1px solid #dce3e9;border-radius:14px;padding:20px;color:inherit';dialog.innerHTML='<div class="actions" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0;align-self:center">Task Management</h2><button type="button" id="pinTaskBack" style="margin:0;align-self:center;flex-shrink:0">Back</button></div><h3>Active Tasks</h3><div id="pinTaskList">Loading…</div><div class="actions" style="border-top:1px solid #dce3e9;padding:14px 0;align-items:center;justify-content:space-between"><b>Add New Task</b><button type="button" class="primary" id="pinCreateTask" style="margin-left:auto">Create Task</button></div><p id="pinTaskMsg" role="alert"></p>';document.body.append(dialog);dialog.showModal();dialog.addEventListener('close',()=>dialog.remove());dialog.querySelector('#pinTaskBack').onclick=()=>dialog.close();const list=dialog.querySelector('#pinTaskList'),msg=dialog.querySelector('#pinTaskMsg'),create=dialog.querySelector('#pinCreateTask');let busy=false;create.onclick=()=>{const editor=document.createElement('dialog');editor.style.cssText='width:min(90vw,420px);padding:20px;border:1px solid #dce3e9;border-radius:12px';editor.innerHTML='<form><h2>Add New Task</h2><label>New task name</label><input name="task" required maxlength="200"><label>Description (optional)</label><textarea name="description" maxlength="2000" rows="3"></textarea><div class="actions"><button type="button" class="cancel">Cancel</button><button class="primary" type="submit">Create Task</button></div><p role="alert"></p></form>';const form=editor.querySelector('form'),submit=form.querySelector('[type=submit]');editor.querySelector('.cancel').onclick=()=>editor.close();editor.addEventListener('close',()=>editor.remove());form.onsubmit=async e=>{e.preventDefault();if(busy){form.querySelector('[role=alert]').textContent='Please wait for the current update and try again.';return;}submit.disabled=true;try{if(await run({action:'portal_task_create',name:form.elements.task.value,description:form.elements.description.value}))editor.close();else form.querySelector('[role=alert]').textContent=msg.textContent||'Unable to create task.';}finally{submit.disabled=false;}};document.body.append(editor);editor.showModal();};function draw(d){list.replaceChildren();if(!d.tasks.length)list.textContent='No active tasks.';for(const t of d.tasks){const row=document.createElement('div');row.className='actions';row.style.cssText='border-top:1px solid #dce3e9;padding:12px 0;align-items:center';const info=document.createElement('div');info.style.cssText='flex:1;min-width:0;overflow-wrap:anywhere';const name=document.createElement('b');name.textContent=t.name;info.append(name);if(t.description){const desc=document.createElement('div');desc.textContent=t.description;info.append(desc);}const count=document.createElement('div');count.className='muted';count.textContent=t.workers+' '+(t.workers===1?'worker':'workers');info.append(count);const btn=document.createElement('button');btn.textContent=t.active?'Close Task':'Complete Task';btn.disabled=t.workers>0;btn.onclick=()=>{if(confirm((t.active?'Close ':'Submit completion request for ')+t.name+'?'))run({action:t.active?'portal_task_close':'portal_task_complete',task_id:t.id});};const edit=document.createElement('button');edit.type='button';edit.textContent='Edit Task';edit.disabled=!t.editable||!t.active;edit.onclick=()=>{const editor=document.createElement('dialog');editor.style.cssText='width:min(90vw,420px);padding:20px;border:1px solid #dce3e9;border-radius:12px';editor.innerHTML='<form><h2>Edit Task</h2><label>Task name</label><input name="task" required maxlength="200"><label>Description (optional)</label><textarea name="description" maxlength="2000" rows="3"></textarea><div class="actions"><button type="button" class="cancel">Cancel</button><button class="primary" type="submit">Save Changes</button></div></form>';const ef=editor.querySelector('form');ef.elements.task.value=t.name;ef.elements.description.value=t.description||'';editor.querySelector('.cancel').onclick=()=>editor.close();editor.addEventListener('close',()=>editor.remove());ef.onsubmit=async e=>{e.preventDefault();const payload={action:'portal_task_edit',task_id:t.id,name:ef.elements.task.value,description:ef.elements.description.value};editor.close();await run(payload);};document.body.append(editor);editor.showModal();};const controls=document.createElement('div');controls.style.cssText='display:flex;flex-direction:column;gap:8px;flex-shrink:0;align-self:center';edit.style.whiteSpace=btn.style.whiteSpace='nowrap';controls.append(edit,btn);if(!t.active&&t.editable){const del=document.createElement('button');del.type='button';del.textContent='Delete Task';del.className='fail';del.style.cssText='background:#b42318;color:white;white-space:nowrap';del.onclick=()=>{if(confirm('Request deletion of '+t.name+'?'))run({action:'portal_task_delete_request',task_id:t.id});};controls.append(del);}row.append(info,controls);list.append(row);}if($('pinTasks'))$('pinTasks').textContent=d.tasks.filter(t=>t.active).length;}async function run(payload){if(busy||!dialog.open)return;busy=true;msg.textContent='';create.disabled=true;try{const d=await portalRequest({...payload,portal_token:portalToken});if(!dialog.open)return false;draw(d);return true;}catch(e){msg.textContent=e.message;return false;}finally{busy=false;create.disabled=false;}}await run({action:'portal_tasks'});const timer=setInterval(()=>{if(!dialog.open){clearInterval(timer);return;}run({action:'portal_tasks'});},30000);}
 async function refreshCcUsage(){const el=$('ccApiUsage');if(el.hidden)return;const t=generation;try{const n=unwrap(await client.rpc('cc_api_calls_this_week'));if(t===generation&&!el.hidden)el.textContent='API: '+n;}catch{if(t===generation&&!el.hidden)el.textContent='API: —';}}
-async function load(){$('ccApiUsage').hidden=true;$('notificationBell').hidden=true;const token=++generation;app.innerHTML='<div class="card">Loading…</div>';nav.innerHTML='';nav.style.display='';try{const {session}=unwrap(await client.auth.getSession());if(token!==generation)return;if(!session)return login();nav.innerHTML='<button id="refresh">Refresh</button>';$('logout').hidden=false;$('refresh').onclick=load;$('logout').onclick=async()=>{try{unwrap(await client.auth.signOut());page="Dashboard";await load()}catch(e){fail(e)}};profile=unwrap(await client.from('profiles').select('full_name,role,active').eq('id',session.user.id).single());if(!profile.active||!['operator','supervisor'].includes(profile.role))throw Error('Account is not authorised.');const [equipment,staff,status]=await Promise.all([client.from('equipment').select('id,equipment_code,name,type,model,load_capacity_kg,active').order('name'),client.from('staff').select('id,name,active').order('name'),client.rpc('get_equipment_status')]).then(rs=>rs.map(unwrap));if(token!==generation)return;const supervisor=profile.role==='supervisor';$('ccApiUsage').hidden=!supervisor;if(supervisor){$('ccApiUsage').textContent='API: …';refreshCcUsage();}if(!supervisor){const code=new URLSearchParams(location.search).get('equipment');if(code&&!qrOpened)page='Inspections';else if(page!=='Inspections')page='Dashboard';const home=document.createElement('button');home.textContent='Dashboard';home.onclick=()=>{page='Dashboard';load();};if(page!=='Dashboard')nav.prepend(home);else $('refresh').remove();if(page==='Dashboard'){app.innerHTML='<div class="dashboard-heading-row"><h1 class="dashboard-heading">Dashboard</h1></div><section class="card"><h2>Timesheet</h2><div class="grid dashboard-metrics"><div class="card"><div class="metric">—</div>Hours Today</div><div class="card"><div class="metric">—</div>Hours This Week</div></div><p class="muted">Sign in to view your personal hours.</p><a class="primary" href="staff.html">Open My Attendance</a></section><section class="card"><h2>Ad Hoc Tasks</h2><div class="grid dashboard-metrics"><div class="card"><div class="metric" id="workerActiveTasks">—</div>Active Tasks</div><div class="card"><div class="metric" id="workerActiveWorkers">—</div>Active Workers</div></div></section><section class="card"><h2>Forklift Management</h2><div class="grid dashboard-metrics"><div class="card"><div class="metric">'+status.filter(x=>x.inspected_today).length+'</div>Inspected Today</div><div class="card"><div class="metric">'+status.reduce((n,x)=>n+(Number(x.outstanding_faults)||0),0)+'</div>Outstanding Faults</div></div><button class="primary" id="workerForklifts">Open Forklift Management</button></section>';$('workerForklifts').onclick=()=>{page='Inspections';load();};try{const counts=unwrap(await client.rpc('worker_adhoc_dashboard_counts'));if(token===generation){$('workerActiveTasks').textContent=counts.active_tasks;$('workerActiveWorkers').textContent=counts.active_workers;}}catch(e){console.warn('Ad Hoc dashboard counts unavailable',e);}return;}}if(supervisor){setupNotifications(token,session.user.id);const counts=await Promise.all(['Out Of Service','Requires Review','Cleared For Use'].map(async status=>{const r=await client.from('faults').select('id',{count:'exact',head:true}).eq('status',status);if(r.error)throw r.error;return r.count||0;}));if(token!==generation)return;const total=counts.reduce((a,b)=>a+b,0);
+async function load(){$('ccApiUsage').hidden=true;$('notificationBell').hidden=true;const token=++generation;app.innerHTML='<div class="card">Loading…</div>';nav.innerHTML='';nav.style.display='';try{const {session}=unwrap(await client.auth.getSession());if(token!==generation)return;if(!session)return login();nav.innerHTML='<button id="refresh">Refresh</button>';$('logout').hidden=false;$('refresh').onclick=load;$('logout').onclick=async()=>{try{unwrap(await client.auth.signOut());page="Dashboard";await load()}catch(e){fail(e)}};profile=unwrap(await client.from('profiles').select('full_name,role,active').eq('id',session.user.id).single());if(!profile.active||!['operator','supervisor'].includes(profile.role))throw Error('Account is not authorised.');const [equipment,staff,status]=await Promise.all([client.from('equipment').select('id,equipment_code,name,type,model,load_capacity_kg,active').order('name'),client.from('staff').select('id,name,active').order('name'),client.rpc('get_equipment_status')]).then(rs=>rs.map(unwrap));if(token!==generation)return;const supervisor=profile.role==='supervisor';$('ccApiUsage').hidden=!supervisor;if(supervisor){$('ccApiUsage').textContent='API: …';refreshCcUsage();}if(!supervisor){if(page!=='Inspections')page='Dashboard';const home=document.createElement('button');home.textContent='Dashboard';home.onclick=()=>{page='Dashboard';load();};if(page!=='Dashboard')nav.prepend(home);else $('refresh').remove();if(page==='Dashboard'){app.innerHTML='<div class="dashboard-heading-row"><h1 class="dashboard-heading">Dashboard</h1></div><section class="card"><h2>Timesheet</h2><div class="grid dashboard-metrics"><div class="card"><div class="metric">—</div>Hours Today</div><div class="card"><div class="metric">—</div>Hours This Week</div></div><p class="muted">Sign in to view your personal hours.</p><a class="primary" href="staff.html">Open My Attendance</a></section><section class="card"><h2>Ad Hoc Tasks</h2><div class="grid dashboard-metrics"><div class="card"><div class="metric" id="workerActiveTasks">—</div>Active Tasks</div><div class="card"><div class="metric" id="workerActiveWorkers">—</div>Active Workers</div></div></section><section class="card"><h2>Forklift Management</h2><div class="grid dashboard-metrics"><div class="card"><div class="metric">'+status.filter(x=>x.inspected_today).length+'</div>Inspected Today</div><div class="card"><div class="metric">'+status.reduce((n,x)=>n+(Number(x.outstanding_faults)||0),0)+'</div>Outstanding Faults</div></div><button class="primary" id="workerForklifts">Open Forklift Management</button></section>';$('workerForklifts').onclick=()=>{page='Inspections';load();};try{const counts=unwrap(await client.rpc('worker_adhoc_dashboard_counts'));if(token===generation){$('workerActiveTasks').textContent=counts.active_tasks;$('workerActiveWorkers').textContent=counts.active_workers;}}catch(e){console.warn('Ad Hoc dashboard counts unavailable',e);}return;}}if(supervisor){setupNotifications(token,session.user.id);const counts=await Promise.all(['Out Of Service','Requires Review','Cleared For Use'].map(async status=>{const r=await client.from('faults').select('id',{count:'exact',head:true}).eq('status',status);if(r.error)throw r.error;return r.count||0;}));if(token!==generation)return;const total=counts.reduce((a,b)=>a+b,0);
 const forkliftTabs=[['Inspections','Inspections'],['Faults','Faults'],['Weekly','Sign-Off'],['Reports','Reports'],['Registers','Equipment'],['Notification Settings','Notification Settings']],driverTabs=[['Drivers','Sign-In History'],['Driver QR','QR Code'],['Driver Rules','Safety Rules']],staffTabs=[['Attendance','Attendance'],['Timesheets','Timesheets'],['Adhoc','Adhoc'],['Corrections','Requests'],['Staff Register','Staff Register'],['Staff Settings','Settings']];
-const code=new URLSearchParams(location.search).get('equipment');if(code&&!qrOpened)page='Inspections';
 const module=['Out of Stock','Manual Restock','Stock Mapping','Ecom Settings'].includes(page)?'E-Commerce':staffTabs.some(([k])=>k===page)?'Staff Management':driverTabs.some(([k])=>k===page)?'Driver Sign-In':forkliftTabs.some(([k])=>k===page)?'Forklift Management':'Dashboard';
 let overdueWeeks=[];try{overdueWeeks=await overdueTimesheets();}catch(e){console.warn('Unable to load overdue timesheets',e);}let correctionCount=0;const pendingRequests=await Promise.allSettled([client.from('staff_attendance_corrections').select('id',{count:'exact',head:true}).eq('status','Pending'),client.from('staff_registration_requests').select('staff_id',{count:'exact',head:true}).eq('status','Pending'),client.from('staff_leave_requests').select('id',{count:'exact',head:true}).eq('status','Pending'),client.from('adhoc_completion_requests').select('id',{count:'exact',head:true}).eq('status','Pending').eq('request_type','Complete')]);let registrationCount=0,leaveCount=0,completionCount=0;pendingRequests.forEach((result,i)=>{if(result.status==='fulfilled'&&!result.value.error){if(i===0)correctionCount=result.value.count||0;else if(i===1)registrationCount=result.value.count||0;else if(i===2)leaveCount=result.value.count||0;else completionCount=result.value.count||0;}else console.warn('Unable to load pending request count');});const registrationBadge=()=>{const el=document.createElement('span');el.className='fault-count blue';el.textContent=registrationCount;el.title='Pending Employee Registrations';return el;};const completionBadge=()=>{const el=document.createElement('span');el.className='fault-count blue';el.textContent=completionCount;el.title='Pending Task Completion Requests';el.setAttribute('aria-label',completionCount+' pending task completion '+(completionCount===1?'request':'requests'));return el;};if(token!==generation)return;const correctionBadge=()=>{const el=document.createElement('span');el.className='fault-count amber';el.textContent=correctionCount;el.title='Pending Attendance Corrections';return el;};const leaveBadge=()=>{const el=document.createElement('span');el.className='fault-count purple';el.textContent=leaveCount;el.title='Pending Leave Requests';return el;};const staffKeys=new Set(staffTabs.map(([k])=>k));const ecomKeys=new Set(['Out of Stock','Manual Restock','Stock Mapping','Ecom Settings']);const go=k=>{if(module==='E-Commerce'&&ecomKeys.has(k)&&ecomKeys.has(page)){switchEcomTab(k);return;}if(module==='Staff Management'&&staffKeys.has(k)&&staffKeys.has(page)){switchStaffTab(k);return;}page=k;load();};async function switchEcomTab(k){if(k===page){menu.open=false;return;}page=k;const t=++generation;nav.querySelectorAll('[data-ecom-nav]').forEach(b=>{if(b.dataset.ecomNav===k)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});menu.open=false;app.innerHTML='<div class="card" role="status">Loading…</div>';try{const {session:current}=unwrap(await client.auth.getSession());if(t!==generation)return;if(!current||current.user.id!==session.user.id){await load();return;}const currentProfile=unwrap(await client.from('profiles').select('role,active').eq('id',current.user.id).single());if(t!==generation)return;if(!currentProfile.active||currentProfile.role!=='supervisor'){await load();return;}setupNotifications(t,current.user.id);if(k==='Out of Stock')await renderEcommerceShortages();else if(k==='Manual Restock')await renderManualRestock();else if(k==='Ecom Settings')await renderEcomSettings();else await renderStockMapping();}catch(e){if(t===generation)app.textContent='Unable to load E-Commerce tab: '+e.message;}}async function switchStaffTab(k){page=k;const t=++generation;nav.querySelectorAll('[data-staff-nav]').forEach(b=>{if(b.dataset.staffNav===k)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});menu.open=false;app.innerHTML='<div class="card" role="status">Loading…</div>';try{const {session:current}=unwrap(await client.auth.getSession());if(t!==generation)return;if(!current||current.user.id!==session.user.id){await load();return;}const currentProfile=unwrap(await client.from('profiles').select('role,active').eq('id',current.user.id).single());if(t!==generation)return;if(!currentProfile.active||currentProfile.role!=='supervisor'){await load();return;}const freshStaff=unwrap(await client.from('staff').select('id,name,active').order('name'));if(t!==generation)return;try{overdueWeeks=await overdueTimesheets();}catch(e){console.warn(e);}if(t!==generation)return;updateOverdueBadges(overdueWeeks);setupNotifications(t,current.user.id);if(k==='Attendance')await renderAttendance(t,freshStaff);else if(k==='Timesheets')await renderTimesheets(t,overdueWeeks);else if(k==='Adhoc')await renderAdhoc(t,freshStaff);else if(k==='Corrections')await renderCorrections(t,freshStaff);else if(k==='Staff Register')await renderStaffRegister(t,freshStaff);else if(k==='Staff Settings')await renderStaffSettings(t);}catch(e){if(t===generation){app.textContent='Unable to load staff tab: '+e.message;}}}const badge=()=>{const el=document.createElement('span');el.className='fault-count '+['red','amber','blue'][counts.findIndex(n=>n>0)];el.textContent=total;el.title='Outstanding Faults';return el;};
 const menu=document.createElement('details');menu.className='supervisor-menu';const summary=document.createElement('summary');summary.textContent=module;summary.dataset.overdueTarget='all';if(overdueWeeks.length)summary.append(overdueBadge(overdueWeeks.length));if(total)summary.append(badge());if(correctionCount)summary.append(correctionBadge());if(registrationCount)summary.append(registrationBadge());if(completionCount)summary.append(completionBadge());if(leaveCount)summary.append(leaveBadge());menu.append(summary);const options=document.createElement('div');options.className='supervisor-menu-options';for(const [key,label] of [['Dashboard','Dashboard'],['Inspections','Forklift Management'],['Drivers','Driver Sign-In'],['Attendance','Staff Management'],['Out of Stock','E-Commerce']]){const button=document.createElement('button');button.textContent=label;button.onclick=()=>go(key);if(key==='Attendance'){button.dataset.overdueTarget='all';if(overdueWeeks.length)button.append(overdueBadge(overdueWeeks.length));}if(key==='Attendance'&&correctionCount)button.append(correctionBadge());if(key==='Attendance'&&registrationCount)button.append(registrationBadge());if(key==='Attendance'&&completionCount)button.append(completionBadge());if(key==='Attendance'&&leaveCount)button.append(leaveBadge());if(module===label)button.setAttribute('aria-current','page');options.append(button);}menu.append(options);nav.prepend(menu);
@@ -193,14 +192,85 @@ if(page==='Manual Restock'){renderManualRestock();return;}
 if(page==='Stock Mapping'){renderStockMapping();return;}
 if(page==='Ecom Settings'){renderEcomSettings();return;}
 if(page==='Driver QR'){const logo=document.querySelector('header .brand img').src;app.innerHTML='<div class="dashboard-heading-row"><h1 class="dashboard-heading">Driver Sign-In QR Code</h1><button class="page-refresh">Refresh</button></div><div class="card"><div id="driverQRLabel" style="text-align:center;padding:20px 12px"><img alt="SC3SIXTY" style="display:block;width:240px;max-width:85%;height:auto;margin:0 auto 24px"><h2 style="font-size:28px;margin:0 0 20px">Driver Sign-In</h2><div id="driverQRGraphic" style="display:flex;justify-content:center;margin:16px auto"></div><p style="font-size:18px;font-weight:600;margin:24px auto 0;max-width:440px">All drivers must sign in prior to proceeding to site office.</p></div><div class="actions no-print" style="display:flex;justify-content:center"><button class="primary" id="printDriverQR" style="flex:0 0 auto;width:auto">Print QR Code</button></div><p id="driverQRMessage" role="alert"></p></div>';$('driverQRLabel').querySelector('img').src=logo;try{new QRCode($('driverQRGraphic'),{text:'https://thamuz808.github.io/sc3sixty-safety/driver.html',width:240,height:240,correctLevel:QRCode.CorrectLevel.M});$('printDriverQR').onclick=()=>{const canvas=$('driverQRGraphic').querySelector('canvas');if(!canvas)return;const w=window.open('','_blank');if(!w){$('driverQRMessage').textContent='Allow Pop-Ups To Print';return;}w.document.write('<html><head><title>Driver Sign-In</title><style>@page{size:A4 portrait;margin:18mm}body{font-family:Arial,sans-serif;text-align:center;color:#111;margin:0}main{padding-top:18mm}img.logo{width:105mm;height:auto}h1{font-size:36pt;margin:14mm 0 10mm}img.qr{width:95mm;height:95mm;image-rendering:pixelated}p{font-size:22pt;font-weight:bold;line-height:1.4;margin:12mm auto;max-width:160mm}</style></head><body><main><img class="logo" alt="SC3SIXTY" src="'+esc(logo)+'"><h1>Driver Sign-In</h1><img class="qr" alt="Driver Sign-In QR Code" src="'+canvas.toDataURL()+'"><p>All drivers must sign in prior to proceeding to site office.</p></main></body></html>');w.document.close();Promise.all(Array.from(w.document.images).map(i=>i.decode())).then(()=>{w.focus();w.print();}).catch(()=>{w.focus();});};}catch(e){$('driverQRGraphic').textContent='Unable To Generate QR Code';$('printDriverQR').disabled=true;}return;}
-if(page==='Driver Rules'){await renderDriverRules(token);return;}if(page==='Drivers'){await renderDrivers(token);return;}if(page==='Reports'){renderReports(token,equipment);return;}if(page==='Notifications'){await renderNotifications(token,session.user.id);return;}if(page==='Notification Settings'){await renderNotificationSettings(token);return;}if(page==='Weekly'){await renderWeekly(token);return;}if(page==='Faults'){await renderFaults(token);return;}if(page==='Adhoc'){await renderAdhoc(token,staff);return;}if(page==='Timesheets'){await renderTimesheets(token,overdueWeeks);return;}if(page==='Corrections'){await renderCorrections(token,staff);return;}if(page==='Attendance'){await renderAttendance(token,staff);return;}if(page==='Staff Settings'){await renderStaffSettings(token);return;}if(page==='Staff Register'){await renderStaffRegister(token,staff);return;}if(page==='Registers'){renderRegisters(equipment,staff);await renderAccounts(token,session.user.id);return;}}const map=new Map(status.map(s=>[s.equipment_id,s]));const pill=s=>`<span class="pill ${esc(s.split(' ')[0])}">${esc(s)}</span>`;app.innerHTML=`<div class="dashboard-heading-row"><h1 class="dashboard-heading">${supervisor?'Pre-Start Inspections':'Select Equipment'}</h1><span id="dashboard-refresh"></span></div><p class="muted dashboard-date">${esc(new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Melbourne',dateStyle:'full'}).format(new Date()))}</p>${supervisor?`<div class="grid">${[['Equipment',status.length],['Inspected Today',status.filter(s=>s.inspected_today).length],['Awaiting Inspection',status.filter(s=>!s.inspected_today).length],['Open Faults',status.reduce((n,s)=>n+s.outstanding_faults,0)]].map(([k,v])=>`<div class="card"><div class="metric">${v}</div>${k}</div>`).join('')}</div>`:''}${equipment.map(e=>{const s=map.get(e.id);return `<div class="card"><div class="line dashboard-equipment-line"><span><b>${esc(e.equipment_code)} — ${esc(e.name)}</b><br>${esc(e.type)}</span>${pill(!e.active?'Inactive':s?.safety_status||'Status Unavailable')}</div>${e.active&&s&&!s.inspected_today?`<button class="primary" data-start="${esc(e.id)}">Start Inspection</button>`:''}</div>`}).join('')||'<div class="card">No Equipment Registered</div>'}`;{const start=id=>{const e=equipment.find(x=>x.id===id);if(!e||!e.active||!map.has(id)||map.get(id).inspected_today)return alert('Equipment Unavailable Or Already Inspected Today');startInspection(e,staff);};app.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(b.dataset.start));if(supervisor)$('dashboard-refresh').appendChild($('refresh'));else $('refresh')?.remove();const code=new URLSearchParams(location.search).get('equipment');if(code&&!qrOpened){qrOpened=true;const e=equipment.find(x=>x.equipment_code.toUpperCase()===code.toUpperCase());if(e&&e.active&&map.has(e.id)){const s=map.get(e.id);if(s.inspected_today)await renderQRStatus(e,s,token);else start(e.id);}else alert('Equipment Unavailable');}}}catch(e){if(token===generation)fail(e)}}
-async function renderQRStatus(e,s,token){
- const status=s.safety_status||'Status Unavailable';
- const tone={'Passed':'Passed','Cleared For Use':'Cleared','Requires Review':'Requires','Out Of Service':'Out'}[status]||'';
- app.innerHTML=`<div class="card qr-status"><h1>${esc(e.equipment_code)} — ${esc(e.name)}</h1><p class="muted">${esc(e.type)}</p><div class="qr-status-banner ${tone}"><h2>${esc(status==='Passed'?'Inspection Passed':status)}</h2><p>Daily Pre-Start Completed</p></div><div id="qrInspectionDetails" class="muted">Loading Inspection Details…</div><div class="line"><span>Outstanding Faults</span><b>${esc(s.outstanding_faults)}</b></div><p class="muted">${s.operation_permitted?'Follow Site Safety Procedures Before Operating.':'Do Not Operate — Supervisor Assessment Required.'}</p><button class="primary" id="qrReturn">Return To Dashboard</button><button id="qrStatusRefresh">Refresh</button></div>`;
- $('qrReturn').onclick=()=>{page='Dashboard';load();};
- $('qrStatusRefresh').onclick=()=>{qrOpened=false;page='Dashboard';load();};
- try{const rows=unwrap(await client.rpc('get_today_inspection_summary',{p_equipment_id:e.id}));if(token!==generation||!$('qrInspectionDetails'))return;const i=rows[0];if(!i){$('qrInspectionDetails').textContent='Inspection Details Unavailable. Refresh To Check Current Status.';return;}const date=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Melbourne',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(i.submitted_at));const time=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Melbourne',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(i.submitted_at));$('qrInspectionDetails').innerHTML=`<div class="line"><span>Inspection Date</span><b>${esc(date)}</b></div><div class="line"><span>Completed At</span><b>${esc(time)}</b></div><div class="line"><span>Inspected By</span><b>${esc(i.operator_name)}</b></div><div class="line"><span>Checklist Result</span><b>${esc(i.result)}</b></div>`;}catch(err){if(token===generation&&$('qrInspectionDetails'))$('qrInspectionDetails').textContent='Inspection Details Unavailable. Contact Your Supervisor.';}
+if(page==='Driver Rules'){await renderDriverRules(token);return;}if(page==='Drivers'){await renderDrivers(token);return;}if(page==='Reports'){renderReports(token,equipment);return;}if(page==='Notifications'){await renderNotifications(token,session.user.id);return;}if(page==='Notification Settings'){await renderNotificationSettings(token);return;}if(page==='Weekly'){await renderWeekly(token);return;}if(page==='Faults'){await renderFaults(token);return;}if(page==='Adhoc'){await renderAdhoc(token,staff);return;}if(page==='Timesheets'){await renderTimesheets(token,overdueWeeks);return;}if(page==='Corrections'){await renderCorrections(token,staff);return;}if(page==='Attendance'){await renderAttendance(token,staff);return;}if(page==='Staff Settings'){await renderStaffSettings(token);return;}if(page==='Staff Register'){await renderStaffRegister(token,staff);return;}if(page==='Registers'){renderRegisters(equipment,staff);await renderAccounts(token,session.user.id);return;}}const map=new Map(status.map(s=>[s.equipment_id,s]));const pill=s=>`<span class="pill ${esc(s.split(' ')[0])}">${esc(s)}</span>`;app.innerHTML=`<div class="dashboard-heading-row"><h1 class="dashboard-heading">${supervisor?'Pre-Start Inspections':'Select Equipment'}</h1><span id="dashboard-refresh"></span></div><p class="muted dashboard-date">${esc(new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Melbourne',dateStyle:'full'}).format(new Date()))}</p>${supervisor?`<div class="grid">${[['Equipment',status.length],['Inspected Today',status.filter(s=>s.inspected_today).length],['Awaiting Inspection',status.filter(s=>!s.inspected_today).length],['Open Faults',status.reduce((n,s)=>n+s.outstanding_faults,0)]].map(([k,v])=>`<div class="card"><div class="metric">${v}</div>${k}</div>`).join('')}</div>`:''}${equipment.map(e=>{const s=map.get(e.id);return `<div class="card"><div class="line dashboard-equipment-line"><span><b>${esc(e.equipment_code)} — ${esc(e.name)}</b><br>${esc(e.type)}</span>${pill(!e.active?'Inactive':s?.safety_status||'Status Unavailable')}</div>${e.active&&s&&!s.inspected_today?`<button class="primary" data-start="${esc(e.id)}">Start Inspection</button>`:''}</div>`}).join('')||'<div class="card">No Equipment Registered</div>'}`;{const start=id=>{const e=equipment.find(x=>x.id===id);if(!e||!e.active||!map.has(id)||map.get(id).inspected_today)return alert('Equipment Unavailable Or Already Inspected Today');startInspection(e,staff);};app.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(b.dataset.start));if(supervisor)$('dashboard-refresh').appendChild($('refresh'));else $('refresh')?.remove();}}catch(e){if(token===generation)fail(e)}}
+async function loadForkliftQR(code) {
+  const token = ++generation;
+  const reload = () => loadForkliftQR(code);
+  app.innerHTML = '<div class="card" role="status">Loading Pre-Start Inspection…</div>';
+  nav.innerHTML = '';
+  $('logout').hidden = true;
+  $('ccApiUsage').hidden = true;
+  $('notificationBell').hidden = true;
+
+  try {
+    const check = unwrap(await client.rpc('get_forklift_qr_check', {p_equipment_code: code}));
+    if (token !== generation) return;
+    if (!check) {
+      app.innerHTML = '<div class="card warning" role="alert">This Forklift Is Unavailable. Check The QR Code Or Contact Your Supervisor.</div>';
+      return;
+    }
+    const e = check.equipment;
+    if (check.inspection) {
+      const tone = {'Passed':'Passed','Cleared For Use':'Cleared','Requires Review':'Requires','Out Of Service':'Out'}[check.status] || '';
+      const completed = new Intl.DateTimeFormat('en-AU', {
+        timeZone:'Australia/Melbourne', dateStyle:'short', timeStyle:'short'
+      }).format(new Date(check.inspection.submitted_at));
+      app.innerHTML = `<div class="card qr-status">
+        <h1>${esc(e.equipment_code)} — ${esc(e.name)}</h1>
+        <p class="muted">${esc(e.type)}</p>
+        <div class="qr-status-banner ${tone}"><h2>${esc(check.status === 'Passed' ? 'Inspection Passed' : check.status)}</h2><p>Daily Pre-Start Completed</p></div>
+        <div class="line"><span>Completed At</span><b>${esc(completed)}</b></div>
+        <div class="line"><span>Checklist Result</span><b>${esc(check.inspection.result)}</b></div>
+        <div class="line"><span>Outstanding Faults</span><b>${esc(check.outstanding_faults)}</b></div>
+        <p class="muted">${check.operation_permitted ? 'Follow Site Safety Procedures Before Operating.' : 'Do Not Operate — Supervisor Assessment Required.'}</p>
+        <button id="qrStatusRefresh">Refresh</button>
+      </div>`;
+      $('qrStatusRefresh').onclick = reload;
+      return;
+    }
+
+    if (!check.items.length) throw Error('No Checklist Items Configured');
+    if (!check.operators.length) throw Error('No Eligible Operators Found. Contact Your Supervisor.');
+    const warning = check.status === 'Out Of Service' || check.status === 'Requires Review'
+      ? 'Do Not Operate — Supervisor Assessment Required.'
+      : '';
+    renderInspectionForm(e, check.operators, check.items, {
+      cancel: () => {
+        app.innerHTML = '<div class="card"><h1>Inspection Cancelled</h1><button class="primary" id="restartQr">Start Inspection</button></div>';
+        $('restartQr').onclick = reload;
+      },
+      complete: reload,
+      warning,
+      submit: async (fields, responses, photos) => {
+        const photoCounts = Object.fromEntries(check.items.flatMap((item, index) =>
+          photos[index].length ? [[item.id, photos[index].length]] : []
+        ));
+        const reservations = unwrap(await client.rpc('submit_forklift_qr_check', {
+          p_equipment_code: code,
+          p_staff_id: fields.get('staff'),
+          p_hour_meter: Number(fields.get('hours')),
+          p_responses: responses,
+          p_photo_counts: photoCounts
+        }));
+        await handleInspectionPhotos(async () => {
+          const uploads = await Promise.allSettled(reservations.map(async reservation => {
+            const index = check.items.findIndex(item => item.id === reservation.checklist_item_id);
+            const file = photos[index]?.[reservation.photo_number - 1];
+            const blob = await jpeg(file);
+            unwrap(await client.storage.from('fault-photos').upload(reservation.storage_path, blob, {
+              contentType:'image/jpeg', upsert:false
+            }));
+          }));
+          const failure = uploads.find(result => result.status === 'rejected');
+          if (failure) throw failure.reason;
+        });
+      }
+    });
+  } catch (err) {
+    if (token !== generation) return;
+    fail(err);
+    $('retry').onclick = reload;
+  }
 }
 let attendanceWeek=null;
 async function renderAdhoc(token,staff){
@@ -528,7 +598,6 @@ function showEquipmentQR(e){
  d.querySelectorAll('#qrGraphic canvas,#qrGraphic img').forEach(el=>{el.style.width='240px';el.style.height='240px';});d.querySelector('#printQR').onclick=()=>printThermalQR(d.querySelector('#qrGraphic canvas'),labelName,labelCode,instruction);
 }
 async function renderAccounts(token,self){const section=document.createElement('div');section.className='card';section.innerHTML='<h2>User Accounts</h2><p class="muted">Login Roles Are Separate From Staff Names.</p>';app.insertBefore(section,$('appQRCard'));try{const rows=unwrap(await client.rpc('list_user_accounts'));if(token!==generation)return;for(const r of rows){const detail=document.createElement('details');detail.className='equipment-detail';const summary=document.createElement('summary');const name=document.createElement('b');name.textContent=r.full_name;summary.append(name);detail.append(summary);const form=document.createElement('form');const locked=r.id===self||r.shared_account;form.innerHTML=`<label>Role</label><select name="role" ${locked?'disabled':''}><option value="operator" ${r.role==='operator'?'selected':''}>Operator</option><option value="supervisor" ${r.role==='supervisor'?'selected':''}>Supervisor</option></select>${locked?'<p class="muted">'+(r.id===self?'Your Own Account':'Shared Warehouse Account')+' — Role Locked</p>':'<div class="actions"><button class="primary">Save Role</button></div>'}<p role="status"></p>`;detail.append(form);section.append(detail);if(!locked)form.onsubmit=async ev=>{ev.preventDefault();const role=form.elements.role.value;if(role===r.role)return;if(!confirm('Change Access Role For '+r.full_name+'?'))return;const b=form.querySelector('button');b.disabled=true;try{unwrap(await client.rpc('set_user_role',{p_user_id:r.id,p_role:role}));await load();}catch(e){form.querySelector('[role=status]').textContent=e.message;b.disabled=false;}};}}catch(e){if(token===generation)section.append(document.createTextNode(e.message));}}
-let qrOpened=false;
 function inspectionDialog(message,confirmMode=false,confirmLabel='Submit Inspection'){
  return new Promise(resolve=>{
  const d=document.createElement('dialog');d.className='inspection-dialog';d.setAttribute('aria-labelledby','inspectionDialogTitle');
@@ -538,13 +607,106 @@ function inspectionDialog(message,confirmMode=false,confirmLabel='Submit Inspect
  document.body.append(d);d.showModal();
  });
 }
-async function startInspection(e,staff){
- const token=++generation;nav.innerHTML='';app.innerHTML='<div class="card">Loading Checklist…</div>';
- try{const eligible=new Set(unwrap(await client.rpc('eligible_inspection_staff')).map(x=>x.id));if(token!==generation)return;const items=unwrap(await client.from('checklist_items').select('id,name,equipment_type,sort_order').eq('active',true).in('equipment_type',['All',e.type]).order('sort_order'));if(token!==generation)return;if(!items.length)throw Error('No Checklist Items Configured');
- app.innerHTML=`<h1>${esc(e.equipment_code)} — Pre-Start Inspection</h1><form id="inspection" class="card"><label>Operator</label><select name="staff" required><option value="">Select Your Name</option>${staff.filter(x=>x.active&&eligible.has(x.id)).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><label>Hour Meter Reading</label><input name="hours" type="number" min="0" step="any" required><p id="count">0 / ${items.length} Checks Completed</p><progress id="progress" max="${items.length}" value="0"></progress>${items.map((x,i)=>`<div class="line checkrow"><span>${esc(x.name)}</span><button type="button" class="pass" data-i="${i}" data-answer="Pass">Pass</button><button type="button" class="fail" data-i="${i}" data-answer="Fail">Fail</button></div><div class="faultnote" id="note${i}" hidden><label>Fault Comments (Required)</label><textarea></textarea><label>Fault Photos (Optional, Up To 3)</label><input type="file" accept="image/*" multiple><p class="warning">Do Not Operate Until Supervisor Assessment If Potentially Unsafe.</p></div>`).join('')}<div class="actions"><button class="primary" type="submit">Submit Inspection</button><button type="button" id="cancel">Cancel</button></div><p role="alert" id="result"></p></form>`;
- const answers=Array(items.length).fill(null), form=$('inspection');$('cancel').onclick=load;form.querySelectorAll('[data-answer]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.i);answers[i]=b.dataset.answer;form.querySelectorAll(`[data-i="${i}"]`).forEach(x=>x.classList.toggle('active',x===b));const n=$('note'+i);n.hidden=answers[i]!=='Fail';n.querySelector('textarea').required=!n.hidden;const count=answers.filter(Boolean).length;$('count').textContent=`${count} / ${items.length} Checks Completed`;$('progress').value=count;});
- form.onsubmit=async ev=>{ev.preventDefault();const f=new FormData(form), msg=$('result');if(answers.some(x=>!x)){msg.textContent='Complete All Checks';return;}const responses=items.map((x,i)=>({checklist_item_id:x.id,result:answers[i],comments:answers[i]==='Fail'?$('note'+i).querySelector('textarea').value.trim():null}));if(responses.some(x=>x.result==='Fail'&&!x.comments)){msg.textContent='Enter Comments For Every Failed Check';return;}const photos=items.map((x,i)=>answers[i]==='Fail'?Array.from($('note'+i).querySelector('input').files):[]);if(photos.some(a=>a.length>3)){msg.textContent='Maximum Three Photos Per Failed Check';return;}if(!await inspectionDialog('Submit This Inspection?',true))return;form.querySelectorAll('button,input,select,textarea').forEach(x=>x.disabled=true);try{const inspectionId=unwrap(await client.rpc('submit_inspection',{p_equipment_id:e.id,p_staff_id:f.get('staff'),p_hour_meter:Number(f.get('hours')),p_responses:responses}));if(photos.some(a=>a.length)){try{await uploadPhotos(inspectionId,items,photos);}catch(err){await inspectionDialog('Inspection Saved, But Photo Upload Incomplete: '+err.message);}}if(answers.includes('Fail'))await inspectionDialog('Inspection Saved. Notify Supervisor. Do Not Operate Pending Safety Assessment.');await load();}catch(err){msg.textContent=err.message;form.querySelectorAll('button,input,select,textarea').forEach(x=>x.disabled=false);}};
- }catch(err){if(token===generation)fail(err);}
+async function startInspection(e, staff) {
+  const token = ++generation;
+  nav.innerHTML = '';
+  app.innerHTML = '<div class="card">Loading Checklist…</div>';
+  try {
+    const eligible = new Set(unwrap(await client.rpc('eligible_inspection_staff')).map(x => x.id));
+    if (token !== generation) return;
+    const items = unwrap(await client.from('checklist_items').select('id,name,equipment_type,sort_order')
+      .eq('active', true).in('equipment_type', ['All', e.type]).order('sort_order'));
+    if (token !== generation) return;
+    if (!items.length) throw Error('No Checklist Items Configured');
+    renderInspectionForm(e, staff.filter(x => x.active && eligible.has(x.id)), items, {
+      cancel: load,
+      complete: load,
+      submit: async (fields, responses, photos) => {
+        const inspectionId = unwrap(await client.rpc('submit_inspection', {
+          p_equipment_id: e.id,
+          p_staff_id: fields.get('staff'),
+          p_hour_meter: Number(fields.get('hours')),
+          p_responses: responses
+        }));
+        if (photos.some(files => files.length)) {
+          await handleInspectionPhotos(() => uploadPhotos(inspectionId, items, photos));
+        }
+      }
+    });
+  } catch (err) {
+    if (token === generation) fail(err);
+  }
+}
+
+async function handleInspectionPhotos(upload) {
+  try {
+    await upload();
+  } catch (err) {
+    await inspectionDialog('Inspection Saved, But Photo Upload Incomplete: ' + err.message);
+  }
+}
+
+function renderInspectionForm(e, operators, items, {cancel, complete, submit, warning}) {
+  app.innerHTML=`<h1>${esc(e.equipment_code)} — Pre-Start Inspection</h1>${warning ? `<p class="warning">${esc(warning)}</p>` : ''}<form id="inspection" class="card"><label for="inspectionOperator">Operator</label><select id="inspectionOperator" name="staff" required><option value="">Select Your Name</option>${operators.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><label for="inspectionHours">Hour Meter Reading</label><input id="inspectionHours" name="hours" type="number" min="0" step="any" required><p id="count">0 / ${items.length} Checks Completed</p><progress id="progress" max="${items.length}" value="0"></progress>${items.map((x,i)=>`<div class="line checkrow"><span>${esc(x.name)}</span><button type="button" class="pass" data-i="${i}" data-answer="Pass">Pass</button><button type="button" class="fail" data-i="${i}" data-answer="Fail">Fail</button></div><div class="faultnote" id="note${i}" hidden><label>Fault Comments (Required)</label><textarea></textarea><label>Fault Photos (Optional, Up To 3)</label><input type="file" accept="image/*" multiple><p class="warning">Do Not Operate Until Supervisor Assessment If Potentially Unsafe.</p></div>`).join('')}<div class="actions"><button class="primary" type="submit">Submit Inspection</button><button type="button" id="cancel">Cancel</button></div><p role="alert" id="result"></p></form>`;
+  const answers = Array(items.length).fill(null);
+  const form = $('inspection');
+  $('cancel').onclick = cancel;
+  form.querySelectorAll('[data-answer]').forEach(button => button.onclick = () => {
+    const index = Number(button.dataset.i);
+    answers[index] = button.dataset.answer;
+    form.querySelectorAll(`[data-i="${index}"]`).forEach(control => control.classList.toggle('active', control === button));
+    const note = $('note' + index);
+    note.hidden = answers[index] !== 'Fail';
+    note.querySelector('textarea').required = !note.hidden;
+    const count = answers.filter(Boolean).length;
+    $('count').textContent = `${count} / ${items.length} Checks Completed`;
+    $('progress').value = count;
+  });
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const message = $('result');
+    if (answers.some(answer => !answer)) {
+      message.textContent = 'Complete All Checks';
+      return;
+    }
+    const responses = items.map((item, index) => ({
+      checklist_item_id: item.id,
+      result: answers[index],
+      comments: answers[index] === 'Fail' ? $('note' + index).querySelector('textarea').value.trim() : null
+    }));
+    if (responses.some(response => response.result === 'Fail' && !response.comments)) {
+      message.textContent = 'Enter Comments For Every Failed Check';
+      return;
+    }
+    const photos = items.map((item, index) => answers[index] === 'Fail'
+      ? Array.from($('note' + index).querySelector('input').files)
+      : []);
+    if (photos.some(files => files.length > 3)) {
+      message.textContent = 'Maximum Three Photos Per Failed Check';
+      return;
+    }
+    if (!await inspectionDialog('Submit This Inspection?', true)) return;
+    const controls = form.querySelectorAll('button,input,select,textarea');
+    controls.forEach(control => control.disabled = true);
+    try {
+      await submit(fields, responses, photos);
+    } catch (err) {
+      if (err.message === 'Equipment has already been inspected today') {
+        await inspectionDialog(err.message);
+        await complete();
+        return;
+      }
+      message.textContent = err.message;
+      controls.forEach(control => control.disabled = false);
+      return;
+    }
+    if (answers.includes('Fail')) {
+      await inspectionDialog('Inspection Saved. Notify Supervisor. Do Not Operate Pending Safety Assessment.');
+    }
+    await complete();
+  };
 }
 
 
@@ -759,5 +921,16 @@ if(kind==='individual'){out.innerHTML=`<div class="card no-print"><label>Select 
 }catch(e){if(token===generation&&run===rev)out.textContent=e.message;}};
 }
 
-try{client=supabase.createClient('https://rakbshbellbykcorwbai.supabase.co','sb_publishable_tbXA4MkNT_SrpMtw_wfnFw_qy2ZrKY-',{auth:{persistSession:true,autoRefreshToken:true}});openPortalTransfer().catch(fail);}catch(e){app.textContent='Unable To Initialise Supabase: '+e.message;}
+try {
+  const params = new URLSearchParams(location.search);
+  const equipmentCode = params.get('equipment');
+  const auth = equipmentCode === null
+    ? {persistSession:true, autoRefreshToken:true}
+    : {persistSession:false, autoRefreshToken:false, detectSessionInUrl:false, storageKey:'forklift-qr'};
+  client = supabase.createClient('https://rakbshbellbykcorwbai.supabase.co', 'sb_publishable_tbXA4MkNT_SrpMtw_wfnFw_qy2ZrKY-', {auth});
+  if (equipmentCode === null) openPortalTransfer().catch(fail);
+  else loadForkliftQR(equipmentCode);
+} catch (e) {
+  app.textContent = 'Unable To Initialise Supabase: ' + e.message;
+}
 </script></body></html>
