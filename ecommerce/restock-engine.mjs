@@ -1,7 +1,7 @@
 // Pure preview calculator. No network or order writes.
 // Stock is keyed by warehouse + customer + SKU; quantities in mapped source UOM.
-export function planRestock({customer, mappings, demands, stock}) {
- const remaining=new Map(Object.entries(stock)), picks=[], receipts=[], pending=[], errors=[], incoming=new Map();
+export function planRestock({customer, mappings, demands, stock, incomingStock={}}) {
+ const remaining=new Map(Object.entries(stock)), picks=[], receipts=[], pending=[], errors=[], incoming=new Map(Object.entries(incomingStock));
  const integer=(n)=>Number.isSafeInteger(n)&&n>=0;
  const key=(w,c,s)=>JSON.stringify([w,c,s]);
  const take=(ledger,w,c,s,n,uom,lines)=>{const k=key(w,c,s),available=ledger.get(k);if(!integer(available))throw Error('Missing stock: '+s);const qty=Math.min(n,available);ledger.set(k,available-qty);if(qty)lines.push({warehouse:w,customer:c,sku:s,quantity:qty,uom});return n-qty;};
