@@ -316,7 +316,7 @@ async function saveAdhocTaskOrders(operation,id,refs,message){
   for(let offset=0;offset<refs.length;offset+=4){
     message.textContent='Looking up CartonCloud orders…';
     lookups.push(...await Promise.all(refs.slice(offset,offset+4).map(async ({kind,reference,snapshot})=>{
-      if(snapshot?.lookupStatus==='found')return {kind,reference,snapshot};
+      if(snapshot?.lookupStatus==='found'&&snapshot.items?.every(i=>Object.hasOwn(i,'stockEntryCount')))return {kind,reference,snapshot};
       try{
         const result=await client.functions.invoke('ecommerce-held-orders',{body:{action:'adhoc_order_snapshot',kind,reference}});
         if(result.error||!result.data?.snapshot)throw Error('Lookup unavailable');
@@ -338,7 +338,7 @@ function adhocOrderDetails(snapshot){
   const orderNumber=String(snapshot.orderNumber??''),kind=snapshot.kind;
   const link=/^\d+$/.test(orderNumber)?'<a href="https://app.cartoncloud.com/Sc3Sixty/'+(kind==='SO'?'SaleOrders':'PurchaseOrders')+'/view/'+orderNumber+'" target="_blank" rel="noopener noreferrer">'+esc(kind)+' '+orderNumber+'</a>':'';
   return '<details><summary>CartonCloud Order Details · '+esc(kind)+' '+esc(orderNumber)+'</summary><p>'+link+'<br>Customer: '+esc(snapshot.customerName||'Unavailable')+'<br>Pallets: '+esc(snapshot.palletCount??'Unavailable')+(snapshot.palletCountSource?' ('+esc(snapshot.palletCountSource)+')':'')+'</p>'+
-    (items.length?'<ul>'+items.map(i=>'<li>'+esc([i.sku,i.name].filter(Boolean).join(' · '))+' — '+esc(i.quantity)+' '+esc(i.uom||'')+(i.productType?' · '+esc(i.productType):'')+'</li>').join('')+'</ul>':'<p>No product lines recorded.</p>')+'</details>';
+    (items.length?'<ul>'+items.map(i=>'<li>'+esc([i.sku,i.name].filter(Boolean).join(' · '))+' — '+esc(i.quantity)+' '+esc(i.uom||'')+' · '+esc(Number.isInteger(i.stockEntryCount)?i.stockEntryCount:'—')+' plts'+'</li>').join('')+'</ul>':'<p>No product lines recorded.</p>')+'</details>';
 }
 async function renderAdhoc(token,staff){
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Melbourne',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const monday=d=>shiftDay(d,-((new Date(d+'T00:00:00Z').getUTCDay()+6)%7));const currentWeek=monday(today);let day=currentWeek,seq=0,groups=new Map(),dailyWorkers=[],expanded=new Set();
