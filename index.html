@@ -523,7 +523,7 @@ async function loadPalletKpis(weekStart){
       periods.push(...batch);
       if(batch.length<500)return periods;
     }
-  })().catch(error=>{palletPeriods=null;throw error;});
+  })().finally(()=>{palletPeriods=null;});
   const periods=await palletPeriods;
   const now=Date.now();
   const start=periods.reduce((earliest,p)=>Math.min(earliest,Date.parse(p.started_at)),now);
