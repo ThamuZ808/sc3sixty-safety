@@ -957,6 +957,10 @@ async function renderEcomOrderTotals(){
       }
       if(!active(id))return;
       const data=r.data;
+      if(data?.weekStart===selected&&data.days===null&&data.fetchedAt===null){
+        status.textContent='No saved totals for this week. Use Refresh to load them.';
+        return;
+      }
       if(data?.weekStart!==selected||!Array.isArray(data.days)||data.days.length!==5||
         !data.days.every((d,i)=>d.date===dates[i]&&[d.totalOrders,d.fulfilledOrders,d.itemsDespatched].every(Number.isFinite)))
         throw Error('Incomplete order totals received');
@@ -976,7 +980,7 @@ async function loadEcomDashboardKPIs(){const t=generation,el=$('ecomDashboardKPI
 
 async function renderEcomSettings(){
 const t=generation,active=()=>t===generation&&page==='Ecom Settings';
-app.innerHTML='<div class="dashboard-heading-row"><h1>Settings</h1></div><section class="card"><h2>Dashboard</h2><div id="ecomRefreshStatus" class="muted" role="status">Loading last refresh…</div><div class="actions"><button class="primary" id="ecomDashboardRefresh">Refresh Dashboard</button></div></section><section class="card"><h2>Automatic Refreshes</h2><p class="muted">Melbourne time · Monday to Friday</p><p class="muted">Refreshes 1 and 2 update dashboard and stock shortages. Refresh 3 updates dashboard only.</p><div id="ecomRefreshSlots">Loading…</div><div id="ecomSaveStatus" class="muted" role="status"></div><div class="actions"><button class="primary" id="ecomSaveSchedule" disabled>Save Settings</button></div></section><details class="card" id="ecomApiBreakdown"><summary style="cursor:pointer;font-weight:700">API Usage</summary><p class="muted">This week · Melbourne time · CartonCloud requests</p><div id="ecomApiBreakdownRows" role="status">Expand to load usage.</div></details>';
+app.innerHTML='<div class="dashboard-heading-row"><h1>Settings</h1></div><section class="card"><h2>Dashboard</h2><div id="ecomRefreshStatus" class="muted" role="status">Loading last refresh…</div><div class="actions"><button class="primary" id="ecomDashboardRefresh">Refresh Dashboard</button></div></section><section class="card"><h2>Automatic Refreshes</h2><p class="muted">Melbourne time · Monday to Friday</p><p class="muted">Refreshes 1 and 2 update dashboard and stock shortages. Refresh 3 updates dashboard and Order Totals.</p><div id="ecomRefreshSlots">Loading…</div><div id="ecomSaveStatus" class="muted" role="status"></div><div class="actions"><button class="primary" id="ecomSaveSchedule" disabled>Save Settings</button></div></section><details class="card" id="ecomApiBreakdown"><summary style="cursor:pointer;font-weight:700">API Usage</summary><p class="muted">This week · Melbourne time · CartonCloud requests</p><div id="ecomApiBreakdownRows" role="status">Expand to load usage.</div></details>';
 let slots=[],saving=false;
 function showSnapshot(x){$('ecomRefreshStatus').textContent=x?'Last refreshed: '+new Date(x.updated_at).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'})+' · '+x.unfulfilled+' unfulfilled · '+x.fulfilled+' fulfilled · '+x.awaiting_stock+' awaiting stock':'Dashboard has not been refreshed yet.';}
 function showSlots(){const root=$('ecomRefreshSlots');root.innerHTML=slots.map(s=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #dce3e9"><label style="margin:0;flex:1">Refresh '+s.slot+'<input type="time" id="ecomTime'+s.slot+'" value="'+esc(s.refresh_time.slice(0,5))+'" required></label><label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="ecomEnabled'+s.slot+'" '+(s.enabled?'checked':'')+' style="width:auto;margin:0">Enabled</label></div>').join('');$('ecomSaveSchedule').disabled=false;}
