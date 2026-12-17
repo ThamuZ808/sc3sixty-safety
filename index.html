@@ -921,7 +921,7 @@ async function renderEcomOrderTotals(){
     '<div class="card"><div class="week-nav timesheet-week-nav"><button type="button" id="orderTotalsPrev" aria-label="Previous week">‹</button>'+
     '<span id="orderTotalsWeek" aria-live="polite"></span><button type="button" id="orderTotalsNext" aria-label="Next week">›</button>'+
     '<button type="button" id="orderTotalsThis">This Week</button></div></div>'+
-    '<section class="card"><p class="muted">Monday counts orders added from 10:01 am Friday through 10:00 am Monday. Other weekdays count orders from 10:01 am the previous day through 10:00 am that day. Total Orders excludes orders awaiting stock. Fulfilled orders and items are counted on their despatch date.</p>'+
+    '<section class="card"><p class="muted">Monday counts orders added from 10:01 am Friday through 10:00 am Monday. Other weekdays count orders from 10:01 am the previous day through 10:00 am that day. Total Orders excludes orders awaiting stock. Fulfilled Orders counts only orders from that day’s Total Orders despatched by 3 pm Melbourne time. Items Despatched counts the quantities in those fulfilled orders.</p>'+
     '<div style="overflow-x:auto"><table class="report-table"><thead><tr><th scope="col">Day</th><th scope="col">Total Orders</th>'+
     '<th scope="col">Fulfilled Orders</th><th scope="col">Items Despatched</th></tr></thead><tbody id="orderTotalsDays"></tbody></table></div>'+
     '<p id="orderTotalsStatus" class="muted" role="status"></p></section>';
