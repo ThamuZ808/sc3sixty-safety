@@ -533,21 +533,70 @@ function showAdhocPalletKpi(cell,task,rate){
   cell.append(show);
 }
 function kpiVariance(value,average){return Number.isFinite(value)&&Number.isFinite(average)&&average>0?(value/average-1)*100:null;}
-function kpiTrend(value,average,showPercent=true,unit='orders/hour'){const v=kpiVariance(value,average),el=document.createElement('span');if(v===null){el.textContent=showPercent?'—':'';return el;}const rounded=Math.round(v*10)/10;el.textContent=(rounded>0?'↑':rounded<0?'↓':'→')+(showPercent?' '+(rounded>0?'+':'')+rounded.toFixed(1)+'%':'');el.style.cssText='font-weight:700;color:'+(rounded>0?'#187647':rounded<0?'#b42318':'#64748b');el.title=(rounded>0?'+':'')+rounded.toFixed(1)+'% vs historical average ('+average.toFixed(2)+' '+unit+')';el.setAttribute('aria-label',el.title);return el;}
+function kpiTrend(value,average,showPercent=true,unit='orders/hour',lowerIsBetter=false){const v=kpiVariance(value,average),el=document.createElement('span');if(v===null){el.textContent=showPercent?'—':'';return el;}const rounded=Math.round(v*10)/10;el.textContent=(rounded>0?'↑':rounded<0?'↓':'→')+(showPercent?' '+(rounded>0?'+':'')+rounded.toFixed(1)+'%':'');const improvement=lowerIsBetter?-rounded:rounded;el.style.cssText='font-weight:700;color:'+(improvement>0?'#187647':improvement<0?'#b42318':'#64748b');el.title=(rounded>0?'+':'')+rounded.toFixed(1)+'% vs historical average ('+average.toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:average<0.1?4:2})+' '+unit+')';el.setAttribute('aria-label',el.title);return el;}
 function openEcomKpiBreakdown(week,hours,saved,baseline,trigger){
-  const dialog=document.createElement('dialog');dialog.style.cssText='width:min(560px,92vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #dce3e9;border-radius:12px;box-sizing:border-box';
-  const heading=document.createElement('h2');heading.textContent='E-Com KPI Breakdown';dialog.setAttribute('aria-label',heading.textContent);
+  const dialog=document.createElement('dialog');
+  dialog.style.cssText='width:min(560px,92vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #dce3e9;border-radius:12px;box-sizing:border-box';
+  const heading=document.createElement('h2');heading.textContent='E-Com KPI Breakdown';heading.style.margin='0';dialog.setAttribute('aria-label',heading.textContent);
+  const top=document.createElement('div');top.style.cssText='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 12px';
+  const controls=document.createElement('div');controls.style.cssText='display:flex;align-items:center;gap:6px;margin-left:auto';
+  const timeUnit=document.createElement('select');timeUnit.setAttribute('aria-label','E-Com KPI rate unit');
+  timeUnit.style.cssText='width:auto;min-width:0;margin:0';
+  for(const unit of ['hour','minute']){
+    const option=document.createElement('option');option.value=unit;timeUnit.append(option);
+  }
+  const reverse=document.createElement('button');reverse.type='button';reverse.textContent='↻';
+  reverse.setAttribute('aria-label','Show time per order and item');
+  reverse.setAttribute('aria-pressed','false');
+  reverse.style.cssText='width:auto;min-width:38px;margin:0;padding:6px 8px;font-size:20px;line-height:1';
+  controls.append(timeUnit,reverse);top.append(heading,controls);
   const date=document.createElement('p');date.className='muted';date.textContent=weekLabel(week);
   const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;font-size:clamp(11px,3vw,14px)';
-  const add=(values,header=false)=>{const row=document.createElement('tr');values.forEach((value,i)=>{const cell=document.createElement(header?'th':'td');cell.textContent=value;cell.style.cssText='padding:9px 4px;border-bottom:1px solid #dce3e9;text-align:'+(i===0?'left':'center');if(value instanceof Node)cell.replaceChildren(value);row.append(cell);});table.append(row);};
-  const rate=(n,h)=>Number.isFinite(n)&&h>0?(n/h).toFixed(2):'—';
-  add(['Day','Orders / hour','Items / hour','vs Average'],true);
-  let totalOrders=0,totalItems=0,totalHours=0,hasOrders=false,hasItems=false,missingItems=false;
-  for(let k=0;k<5;k++){const key=shiftDay(week,k),data=saved.get(key),h=hours[k];totalHours+=h;if(data){totalOrders+=data.orders;hasOrders=true;if(Number.isFinite(data.items)){totalItems+=data.items;hasItems=true;}else missingItems=true;}add([['Mon','Tue','Wed','Thu','Fri'][k],rate(data?.orders,h),rate(data?.items,h),kpiTrend(data&&h>0?data.orders/h:null,baseline.daily[k])]);}
-  add(['Week',rate(hasOrders?totalOrders:null,totalHours),rate(hasItems&&!missingItems?totalItems:null,totalHours),kpiTrend(hasOrders&&totalHours>0?totalOrders/totalHours:null,baseline.weekly)],true);
-  const note=document.createElement('p');note.className='muted';note.style.fontSize='12px';note.textContent='Items use the saved CartonCloud despatched quantity; carton-only quantities are not separately verified. Variance compares orders/hour against the same weekday in prior saved weeks. Missing refresh data, zero hours or no historical baseline show a dash.';
+  const note=document.createElement('p');note.className='muted';note.style.fontSize='12px';
+  let inverse=false;
+  const daily=Array.from({length:5},(_,k)=>({label:['Mon','Tue','Wed','Thu','Fri'][k],hours:hours[k],data:saved.get(shiftDay(week,k)),average:baseline.daily[k]}));
+  const recorded=daily.filter(day=>day.data);
+  const weekly={label:'Week',hours:daily.reduce((sum,day)=>sum+day.hours,0),average:baseline.weekly,data:{
+    orders:recorded.length?recorded.reduce((sum,day)=>sum+day.data.orders,0):null,
+    items:recorded.length&&recorded.every(day=>Number.isFinite(day.data.items))?recorded.reduce((sum,day)=>sum+day.data.items,0):null
+  }};
+  const add=(group,values,headingRow=false)=>{
+    const row=group.insertRow();
+    values.forEach((value,i)=>{
+      const header=headingRow||i===0,cell=document.createElement(header?'th':'td');
+      if(header)cell.scope=headingRow?'col':'row';
+      cell.style.cssText='padding:9px 4px;border-bottom:1px solid #dce3e9;text-align:'+(i===0?'left':'center');
+      cell.append(value);row.append(cell);
+    });
+  };
+  function render(){
+    const unit=timeUnit.value,scale=unit==='minute'?60:1;
+    const unitLabel=unit[0].toUpperCase()+unit.slice(1)+(inverse?'s':'');
+    for(const option of timeUnit.options){
+      const name=option.value;
+      option.textContent=inverse?name[0].toUpperCase()+name.slice(1)+'s / order':'Orders / '+name;
+    }
+    reverse.setAttribute('aria-pressed',String(inverse));
+    reverse.title=inverse?'Show orders and items per '+unit:'Show '+unit+'s per order and item';
+    const convert=value=>!Number.isFinite(value)||value<0||(inverse&&value===0)?null:inverse?scale/value:value/scale;
+    const rate=(count,worked)=>Number.isFinite(count)&&worked>0?convert(count/worked):null;
+    const format=value=>Number.isFinite(value)?value.toFixed(value>0&&value<0.1?4:2):'—';
+    const orderUnit=inverse?unit+'s/order':'orders/'+unit;
+    table.replaceChildren();
+    add(table.createTHead(),['Day',inverse?unitLabel+' / order':'Orders / '+unit,inverse?unitLabel+' / item':'Items / '+unit,'vs Average'],true);
+    const body=table.createTBody();
+    for(const {label,hours:worked,data,average} of [...daily,weekly]){
+      const orders=rate(data?.orders,worked);
+      add(body,[label,format(orders),format(rate(data?.items,worked)),kpiTrend(orders,convert(average),true,orderUnit,inverse)]);
+      if(label==='Week')body.lastElementChild.style.fontWeight='700';
+    }
+    note.textContent='Items use the saved CartonCloud despatched quantity, which may include units other than cartons. Daily rates compare with the same weekday in prior saved weeks. '+(inverse?'Shorter times are green. Days with no orders or items show a dash for that rate.':'Missing refresh data, zero hours or no historical baseline show a dash.');
+  }
+  timeUnit.value='hour';
+  timeUnit.onchange=render;
+  reverse.onclick=()=>{inverse=!inverse;render();};
   const close=document.createElement('button');close.type='button';close.textContent='Close';close.onclick=()=>dialog.close();
-  dialog.append(heading,date,table,note,close);dialog.addEventListener('close',()=>{dialog.remove();trigger.focus();});document.body.append(dialog);dialog.showModal();
+  dialog.append(top,date,table,note,close);dialog.addEventListener('close',()=>{dialog.remove();trigger.focus();});document.body.append(dialog);render();dialog.showModal();
 }
 async function renderAdhoc(token,staff){
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Melbourne',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const monday=d=>shiftDay(d,-((new Date(d+'T00:00:00Z').getUTCDay()+6)%7));const currentWeek=monday(today);let day=currentWeek,seq=0,groups=new Map(),dailyWorkers=[],expanded=new Set();
