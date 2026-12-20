@@ -235,7 +235,8 @@ function setupStructuredTaskForm(form,loadCustomers,submitLabel){
   const reload=async()=>{ready=false;e.customer_id.disabled=true;sync();status.textContent='Loading customers…';try{
     const rows=await loadCustomers();if(!Array.isArray(rows)||!rows.length)throw Error('No customers available');
     e.customer_id.replaceChildren(new Option('Select Customer',''));
-    rows.forEach(c=>e.customer_id.add(new Option(c.name,c.id)));
+    const warehouse=rows.filter(c=>c.name==='Warehouse'),customers=rows.filter(c=>c.name!=='Warehouse');
+    [...warehouse,...customers].forEach(c=>e.customer_id.add(new Option(c.name,c.id)));
     ready=true;e.customer_id.disabled=false;status.textContent='';sync();
   }catch(error){status.textContent=error.message+' ';const retry=document.createElement('button');retry.type='button';retry.textContent='Retry';retry.onclick=reload;status.append(retry);}};
   const payload=()=>({customer_id:e.customer_id.value,task_type:e.task_type.value,unload_type:e.unload_type.disabled?null:e.unload_type.value,container_number:e.container_number.disabled?null:e.container_number.value.trim().toUpperCase(),job_name:e.job_name.disabled?null:e.job_name.value.trim()});
