@@ -1238,8 +1238,8 @@ async function renderDeliveryMonitoring(){
   const view=generation;
   const active=()=>view===generation&&page==='Delivery Monitoring';
   app.innerHTML='<div class="dashboard-heading-row" style="flex-wrap:wrap"><h1>Delivery Monitoring</h1>'+
-    '<div class="actions"><button type="button" id="deliveryRefresh">Refresh</button>'+
-    '<a href="https://delivery-monitor.pages.dev/" target="_blank" rel="noopener noreferrer">Open Delivery Monitor ↗</a></div></div>'+
+    '<div class="actions"><button type="button" id="openDeliveryMonitor">Open Delivery Monitor ↗</button>'+
+    '<button type="button" id="deliveryRefresh">Refresh</button></div></div>'+
     '<p id="deliveryStatus" class="muted" role="status"></p><div id="deliveryOverview"></div>';
   const refresh=$('deliveryRefresh'),status=$('deliveryStatus'),overview=$('deliveryOverview');
   const metrics=[
@@ -1280,6 +1280,7 @@ async function renderDeliveryMonitoring(){
       if(active())status.textContent=(overview.hasChildNodes()?'Could not refresh. Showing last loaded figures. ':'Unable to load Delivery Monitor data. ')+error.message;
     }finally{refresh.disabled=false;}
   }
+  $('openDeliveryMonitor').onclick=()=>window.open('https://delivery-monitor.pages.dev/','_blank','noopener,noreferrer');
   refresh.onclick=loadOverview;
   await loadOverview();
 }
