@@ -1245,7 +1245,7 @@ async function renderDeliveryMonitoring(){
   const metrics=[
     ['active','Active Shipments'],['awaiting_tracking','Awaiting Tracking'],['in_transit','In Transit'],
     ['out_for_delivery','Out for Delivery','#166534'],['awaiting_collection','Awaiting Collection'],
-    ['delivered_today','Delivered Today','#15803d'],['open_exceptions','Open Exceptions','#9a3412'],['high_priority','High Priority','#b42318']
+    ['open_exceptions','Open Exceptions','#9a3412']
   ];
   const count=value=>Number.isFinite(value)?value.toLocaleString('en-AU'):'—';
   const date=value=>value?new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'}):'—';
@@ -1268,15 +1268,13 @@ async function renderDeliveryMonitoring(){
       });
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'Delivery Monitor summary unavailable.');
-      if(!data.metrics||!Array.isArray(data.exceptions)||!Array.isArray(data.carriers)||!Array.isArray(data.refreshes))throw Error('Incomplete Delivery Monitor summary.');
+      if(!data.metrics||!Array.isArray(data.exceptions)||!Array.isArray(data.carriers))throw Error('Incomplete Delivery Monitor summary.');
       if(!active())return;
       overview.innerHTML='<div class="grid" style="margin-bottom:16px">'+metrics.map(([key,label,color])=>
         '<div class="card"><div class="metric"'+(color?' style="color:'+color+'"':'')+'>'+esc(count(data.metrics[key]))+'</div>'+esc(label)+'</div>').join('')+'</div>'+
         section('Outstanding Exceptions',['Exception','Count'],data.exceptions.map(row=>[row.kind||'Uncategorised',count(row.count)]),'No outstanding exceptions.')+
         section('Carrier Overview',['Carrier','Stored Shipments','Active Tracked','Open Exceptions'],
-          data.carriers.map(row=>[row.carrier||'Unassigned',count(row.stored),count(row.active),count(row.open)]),'No carrier data available.')+
-        section('Last Scheduled Tracking Refresh',['Carrier','Status','Completed','Total','Successful','Failed','Skipped'],
-          data.refreshes.map(row=>[row.carrier,row.status,date(row.completed_at),count(row.total),count(row.successful),count(row.failed),count(row.skipped)]),'No finished scheduled refreshes recorded.');
+          data.carriers.map(row=>[row.carrier||'Unassigned',count(row.stored),count(row.active),count(row.open)]),'No carrier data available.');
       status.textContent='Updated '+date(data.fetchedAt)+' (Melbourne)';
     }catch(error){
       if(active())status.textContent=(overview.hasChildNodes()?'Could not refresh. Showing last loaded figures. ':'Unable to load Delivery Monitor data. ')+error.message;
