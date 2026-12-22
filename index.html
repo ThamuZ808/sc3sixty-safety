@@ -71,26 +71,19 @@ async function portalRequest(payload){const body={...payload};if(portalSecurity&
 async function openPortalTransfer(){
   const entry=new URLSearchParams(location.search).get('clock-in');
   const fromClockIn=entry==='handoff'||entry==='unavailable';
-  const useRegularSignIn=message=>{
-    if(!fromClockIn)return load();
-    staffLogin();
-    $('portalMessage').textContent=message;
-  };
-  const missingMessage=entry==='unavailable'
-    ?'Clock-in could not start a portal session. Sign in to continue.'
-    :'The portal sign-in transfer is missing. Sign in to continue.';
+  const useRegularSignIn=()=>fromClockIn?staffLogin():load();
   let handoff;
   try {
     const saved=sessionStorage.getItem('sc3_portal_handoff');
-    if(!saved)return useRegularSignIn(missingMessage);
+    if(!saved)return useRegularSignIn();
     sessionStorage.removeItem('sc3_portal_handoff');
     handoff=JSON.parse(saved);
-  }catch{return useRegularSignIn(missingMessage);}
+  }catch{return useRegularSignIn();}
   if(!handoff||!(/^[a-f0-9]{64}$/.test(handoff.transferToken))||
     typeof handoff.securitySession!=='string'||
     !Number.isFinite(handoff.expiresAt)||!Number.isFinite(handoff.securityUntil)||
     Date.now()>=Math.min(handoff.expiresAt,handoff.securityUntil)){
-    return useRegularSignIn('The portal sign-in transfer expired. Sign in to continue.');
+    return useRegularSignIn();
   }
 
   app.innerHTML='<div class="card" role="status">Opening portal…</div>';
@@ -105,7 +98,7 @@ async function openPortalTransfer(){
     }
     if(!(/^[a-f0-9]{64}$/.test(identity.portal_token)))throw Error('Invalid portal session');
   }catch{
-    return useRegularSignIn('The portal could not complete the sign-in transfer. Sign in to continue.');
+    return useRegularSignIn();
   }
 
   portalToken=identity.portal_token;
