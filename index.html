@@ -486,6 +486,49 @@ function labourOrderReferenceCell(td,task){
   td.append(more);
 }
 function calculateAdhocPeriods(periods,bounds,now){const groups=new Map(),dailyWorkers=Array.from({length:bounds.length-1},()=>new Set());const deductions=new Map(),byShift=new Map();for(const p of periods){const a=p.staff_attendance;if(!byShift.has(a.id))byShift.set(a.id,[]);byShift.get(a.id).push(p);}for(const list of byShift.values()){const a=list[0].staff_attendance;if(!a.effective_out||!(a.break_override_minutes>0))continue;let remaining=a.break_override_minutes*60000;const mark=Date.parse(a.effective_in)+5*3600000;const finish=Date.parse(a.effective_out);const ordered=list.slice().sort((x,y)=>{const distance=p=>{const start=Date.parse(p.started_at),end=Math.min(finish,p.ended_at?Date.parse(p.ended_at):finish);return start<=mark&&mark<end?0:Math.min(Math.abs(mark-start),Math.abs(mark-end))+1;};return distance(x)-distance(y)||Date.parse(x.started_at)-Date.parse(y.started_at);});for(const p of ordered){const start=Math.max(Date.parse(a.effective_in),Date.parse(p.started_at)),end=Math.min(finish,p.ended_at?Date.parse(p.ended_at):finish);const take=Math.min(remaining,Math.max(0,end-start));if(take>0){const at=Math.max(start,Math.min(mark,end-take));deductions.set(p.id,[at,at+take]);remaining-=take;}if(remaining<=0)break;}}for(const p of periods){const a=p.staff_attendance;for(let k=0;k<bounds.length-1;k++){const from=Math.max(bounds[k],Date.parse(p.started_at)),to=Math.min(bounds[k+1],now,p.ended_at?Date.parse(p.ended_at):Infinity,a.effective_out?Date.parse(a.effective_out):Infinity);const cut=deductions.get(p.id);const ms=to-from-(cut?Math.max(0,Math.min(to,cut[1])-Math.max(from,cut[0])):0);if(ms<=0)continue;dailyWorkers[k].add(a.staff_id);if(!groups.has(p.task_id))groups.set(p.task_id,new Map());const g=groups.get(p.task_id);if(!g.has(a.staff_id))g.set(a.staff_id,Array(bounds.length-1).fill(0));g.get(a.staff_id)[k]+=ms;}}return {groups,dailyWorkers};}
+function adhocContainerJob(task){
+  return task.task_type==='Container Unloading/Downstacking'||(!task.task_type&&/\bcontainer\b/i.test(task.name));
+}
+function adhocPalletProfile(orders){
+  const bySku=new Map();
+  for(const order of orders){
+    if(order.kind!=='PO'||order.palletCountSource!=='PO stock entries'||
+      !Number.isSafeInteger(order.palletCount)||order.palletCount<=0||!order.items?.length)return null;
+    let stockEntries=0;
+    for(const item of order.items){
+      if(!item.sku||!/^CTN(?:\s|$)/i.test(item.uom)||
+        !Number.isSafeInteger(item.quantity)||item.quantity<=0||
+        !Number.isSafeInteger(item.stockEntryCount)||item.stockEntryCount<=0)return null;
+      stockEntries+=item.stockEntryCount;
+      const entry=bySku.get(item.sku)||{cartons:0,pallets:0};
+      entry.cartons+=item.quantity;
+      entry.pallets+=item.stockEntryCount;
+      bySku.set(item.sku,entry);
+    }
+    if(stockEntries!==order.palletCount)return null;
+  }
+  const total=[...bySku.values()].reduce((sum,entry)=>sum+entry.pallets,0);
+  return total?[...bySku.values()].map(entry=>({
+    density:entry.cartons/entry.pallets,share:entry.pallets/total
+  })).sort((a,b)=>a.density-b.density):null;
+}
+function similarAdhocPalletProfiles(left,right){
+  if(!left||!right)return false;
+  // Match at least 85% of each load's pallets within a 15% cartons-per-pallet difference.
+  let i=0,j=0,remainingLeft=left[0].share,remainingRight=right[0].share,matched=0;
+  while(i<left.length&&j<right.length){
+    const a=left[i].density,b=right[j].density;
+    if(a*1.15<b){remainingLeft=left[++i]?.share??0;continue;}
+    if(b*1.15<a){remainingRight=right[++j]?.share??0;continue;}
+    const share=Math.min(remainingLeft,remainingRight);
+    matched+=share;
+    remainingLeft-=share;
+    remainingRight-=share;
+    if(remainingLeft<=1e-9)remainingLeft=left[++i]?.share??0;
+    if(remainingRight<=1e-9)remainingRight=right[++j]?.share??0;
+  }
+  return matched>=0.85-1e-9;
+}
 function adhocKpiCounts(task){
   const orders=new Map();
   for(const ref of adhocReferences(task)){
@@ -504,7 +547,8 @@ function adhocKpiCounts(task){
       cartons+=item.quantity;
     }
   }
-  return palletsKnown||cartonsKnown?{pallets:palletsKnown?pallets:null,cartons:cartonsKnown?cartons:null}:null;
+  return palletsKnown||cartonsKnown?{pallets:palletsKnown?pallets:null,cartons:cartonsKnown?cartons:null,
+    palletProfile:adhocContainerJob(task)?adhocPalletProfile(orders.values()):null}:null;
 }
 function adhocContainerUnloadType(task){
   if(task.task_type==='Container Unloading/Downstacking')return task.unload_type||null;
@@ -515,9 +559,9 @@ function adhocContainerUnloadType(task){
 function adhocKpiComparisonKey(task){
   const unloadType=adhocContainerUnloadType(task);
   if(unloadType)return JSON.stringify(['Container Unloading/Downstacking',unloadType,'']);
+  if(adhocContainerJob(task))return null;
   const type=task.task_type;
   if(!type)return JSON.stringify([task.name.trim().toLowerCase()]);
-  if(type==='Container Unloading/Downstacking')return null;
   if(type==='Other'&&!task.job_name?.trim())return null;
   return JSON.stringify([type,task.unload_type||'',type==='Other'?task.job_name.trim().toLowerCase():'']);
 }
@@ -539,7 +583,9 @@ function adhocPalletKpis(tasks,hours,weekStart,weekEnd){
   for(const task of tasks){
     const rate=rates.get(task.id);
     if(!rate)continue;
-    const peers=(historical.get(adhocKpiComparisonKey(task))||[]).filter(prior=>prior.id!==task.id);
+    const container=adhocContainerJob(task);
+    const peers=(historical.get(adhocKpiComparisonKey(task))||[]).filter(prior=>prior.id!==task.id&&
+      (!container||similarAdhocPalletProfiles(rate.palletProfile,prior.rate.palletProfile)));
     const average=metric=>{
       const values=peers.map(prior=>prior.rate[metric]).filter(Number.isFinite);
       return {value:values.length?values.reduce((sum,value)=>sum+value,0)/values.length:null,samples:values.length};
@@ -558,6 +604,17 @@ function openAdhocKpiBreakdown(task,rate,trigger){
   const totals=document.createElement('p');totals.className='muted';
   totals.textContent=number(rate.hours)+' labour hours · '+number(rate.pallets,0)+' pallets · '+number(rate.cartons,0)+' cartons';
   if(rate.pallets>0&&Number.isFinite(rate.cartons))totals.textContent+=' · '+number(rate.cartons/rate.pallets)+' cartons per pallet';
+  const profile=document.createElement('p');
+  profile.className='muted';
+  if(rate.palletProfile){
+    const bands=new Map();
+    for(const {density,share} of rate.palletProfile){
+      const rounded=Math.round(density);
+      bands.set(rounded,(bands.get(rounded)||0)+share);
+    }
+    profile.textContent='PO cartons per pallet by SKU · '+[...bands].map(([density,share])=>
+      number(density,0)+' ('+number(share*100,0)+'% of pallets)').join(' · ');
+  }
   const table=document.createElement('table');table.className='report-table';table.style.width='100%';
   const header=table.createTHead().insertRow();
   for(const label of ['Metric','Task','Average (jobs)','vs Average']){
@@ -578,13 +635,21 @@ function openAdhocKpiBreakdown(task,rate,trigger){
   const note=document.createElement('p');note.className='muted';note.style.fontSize='12px';
   const unloadType=adhocContainerUnloadType(task);
   const cohort=unloadType||task.task_type||'same task name';
-  note.textContent=unloadType
-    ? 'Average of other completed jobs of the same unload type through the selected week ('+cohort+').'
-    : 'Average of completed jobs in prior weeks ('+cohort+').';
-  note.textContent+=' Carton rates use linked orders recorded entirely in cartons.';
-  if(!rate.palletAverage.samples&&!rate.cartonAverage.samples)note.textContent+=' No comparable jobs with recorded KPI data yet.';
+  if(adhocContainerJob(task)){
+    if(!unloadType)note.textContent='Record the unload type to see comparable jobs.';
+    else if(!rate.palletProfile)note.textContent='A comparison needs linked PO carton quantities and stock-entry counts for each SKU.';
+    else {
+      note.textContent='Compared with other completed '+unloadType+' jobs through the selected week. At least 85% of pallets must match within 15% in cartons per pallet.';
+      if(!rate.palletAverage.samples&&!rate.cartonAverage.samples)note.textContent+=' No matching jobs yet.';
+    }
+  }else{
+    note.textContent='Average of completed jobs in prior weeks ('+cohort+'). Carton rates use linked orders recorded entirely in cartons.';
+    if(!rate.palletAverage.samples&&!rate.cartonAverage.samples)note.textContent+=' No comparable jobs with recorded KPI data yet.';
+  }
   const close=document.createElement('button');close.type='button';close.textContent='Close';close.onclick=()=>dialog.close();
-  dialog.append(heading,name,totals,table,note,close);
+  dialog.append(heading,name,totals);
+  if(profile.textContent)dialog.append(profile);
+  dialog.append(table,note,close);
   dialog.addEventListener('close',()=>{dialog.remove();trigger.focus();});
   document.body.append(dialog);dialog.showModal();
 }
