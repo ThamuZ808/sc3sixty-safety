@@ -654,10 +654,11 @@ function openEcomKpiBreakdown(week,hours,saved,baseline,trigger){
 }
 function openAdhocLabourEditor({employee,job,date,periods,tasks,afterSave,staffId}){
   const dialog=portalDialog('Edit Labour Hours',
-    '<p data-context></p><form><div data-periods></div><div class="actions"><button class="primary" type="submit">Save Changes</button></div><p role="alert"></p></form>');
+    '<p data-context></p><form><div data-periods></div><div class="actions"><button class="primary" type="submit">Save Changes</button><button type="button" data-delete style="color:#a32828;border-color:#e6b9b9">Delete</button></div><p role="alert"></p></form>');
   dialog.querySelector('[data-context]').textContent=employee+' · '+job+' · '+date.split('-').reverse().join('/');
   const form=dialog.querySelector('form'), save=form.querySelector('[type=submit]'), back=dialog.querySelector('[data-back]');
-  const message=form.querySelector('[role=alert]');
+  const message=form.querySelector('[role=alert]'), remove=form.querySelector('[data-delete]');
+  const setBusy=busy=>{save.disabled=remove.disabled=back.disabled=busy;};
   const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Melbourne',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
   const localTime=t=>formatter.format(new Date(t)).replace(' ','T');
   const withSeconds=value=>value.length===16?value+':00':value;
@@ -709,8 +710,33 @@ function openAdhocLabourEditor({employee,job,date,periods,tasks,afterSave,staffI
     };
     editors.push({period,jobSelect,start,finish,split,splitTime,splitJob});
   }
-  save.hidden=!editors.length;
+  save.hidden=remove.hidden=!editors.length;
   dialog.addEventListener('cancel',event=>{if(save.disabled)event.preventDefault();});
+  remove.onclick=()=>{
+    if(remove.disabled)return;
+    const confirm=portalDialog('Delete Labour Hours',
+      '<p data-delete-summary></p><button type="button" data-confirm-delete style="color:#a32828;border-color:#e6b9b9">Delete Labour Hours</button><p role="alert"></p>');
+    confirm.querySelector('[data-back]').textContent='Cancel';
+    const count=editors.length;
+    confirm.querySelector('[data-delete-summary]').textContent=
+      'Remove '+count+' completed '+(count===1?'job period':'job periods')+' for '+employee+' on '+date.split('-').reverse().join('/')+' from '+job+'?';
+    const confirmDelete=confirm.querySelector('[data-confirm-delete]'), cancel=confirm.querySelector('[data-back]');
+    confirm.addEventListener('cancel',event=>{if(confirmDelete.disabled)event.preventDefault();});
+    cancel.focus();
+    confirmDelete.onclick=async()=>{
+      if(confirmDelete.disabled)return;
+      const snapshot=editors.map(({period})=>({id:period.id,task_id:period.task_id,started_at:period.started_at,ended_at:period.ended_at}));
+      setBusy(true);
+      confirmDelete.disabled=cancel.disabled=true;
+      try{
+        unwrap(await client.rpc('delete_adhoc_labour_periods',{p_staff_id:staffId,p_day:date,p_periods:snapshot}));
+      }catch(error){confirm.querySelector('[role=alert]').textContent=error.message;return;}
+      finally{confirmDelete.disabled=cancel.disabled=false;setBusy(false);}
+      confirm.close();
+      dialog.close();
+      await afterSave([],'Labour hours deleted.');
+    };
+  };
   form.onsubmit=async event=>{
     event.preventDefault();
     if(save.disabled)return;
@@ -725,10 +751,10 @@ function openAdhocLabourEditor({employee,job,date,periods,tasks,afterSave,staffI
           split_at:split.checked?toInstant(splitTime.value):null,split_task_id:split.checked?splitJob.value:null});
       }
       if(!rows.length){dialog.close();return;}
-      save.disabled=back.disabled=true;
+      setBusy(true);
       unwrap(await client.rpc('edit_adhoc_labour_periods',{p_staff_id:staffId,p_day:date,p_edits:rows}));
     }catch(error){message.textContent=error.message;return;}
-    finally{save.disabled=back.disabled=false;}
+    finally{setBusy(false);}
     dialog.close();
     await afterSave(rows);
   };
@@ -805,10 +831,10 @@ const sum=x=>x.reduce((a,b)=>a+b,0),round=x=>Math.round(x/900000)/4,fmt=(v,has)=
       Date.parse(p.started_at)<end&&(!p.ended_at||Date.parse(p.ended_at)>start))
       .sort((a,b)=>Date.parse(a.started_at)-Date.parse(b.started_at));
     openAdhocLabourEditor({employee:names.get(sid)||'Employee',job:name,date,periods,tasks,staffId:sid,
-      afterSave:async rows=>{
+      afterSave:async (rows,status='Labour hours updated.')=>{
         if(token!==generation)return;
         for(const entry of rows){expanded.add(entry.task_id);if(entry.split_task_id)expanded.add(entry.split_task_id);}
-        $('adhocMsg').textContent='Labour hours updated.';
+        $('adhocMsg').textContent=status;
         await refresh();
       }});
   };
