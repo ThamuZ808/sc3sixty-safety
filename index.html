@@ -1658,8 +1658,8 @@ async function renderEcomOrderTotals(){
     '<span id="orderTotalsWeek" aria-live="polite"></span><button type="button" id="orderTotalsNext" aria-label="Next week">›</button>'+
     '<button type="button" id="orderTotalsThis">This Week</button></div></div>'+
     '<section class="card">'+
-    '<div style="overflow-x:auto"><table class="report-table"><thead><tr><th scope="col">Day</th><th scope="col">Total Orders</th>'+
-    '<th scope="col">Fulfilled Orders</th><th scope="col">Items Despatched</th></tr></thead><tbody id="orderTotalsDays"></tbody></table></div>'+
+    '<div style="overflow-x:auto"><table class="report-table"><thead><tr><th scope="col">Day</th><th scope="col">Total Orders (Rolled Over)</th>'+
+    '<th scope="col">Fulfilled Orders</th><th scope="col">Items Despatched</th><th scope="col">Out Of Stock</th></tr></thead><tbody id="orderTotalsDays"></tbody></table></div>'+
     '<p id="orderTotalsStatus" class="muted" role="status"></p></section>';
   const active=id=>view===generation&&page==='Order Totals'&&id===request;
   const formatDay=new Intl.DateTimeFormat('en-AU',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'});
@@ -1679,7 +1679,7 @@ async function renderEcomOrderTotals(){
         const row=days?.find(d=>d.date===date);
         const value=field=>date<=today&&Number.isFinite(row?.[field])?formatNumber.format(row[field]):'—';
         return '<tr><th scope="row">'+esc(formatDay.format(new Date(date+'T12:00:00Z')))+'</th><td>'+value('totalOrders')+
-          '</td><td>'+value('fulfilledOrders')+'</td><td>'+value('itemsDespatched')+'</td></tr>';
+          '</td><td>'+value('fulfilledOrders')+'</td><td>'+value('itemsDespatched')+'</td><td>'+value('outOfStockOrders')+'</td></tr>';
       }).join('');
     }
     draw();
@@ -1703,6 +1703,7 @@ async function renderEcomOrderTotals(){
       draw(data.days);
       const updated=new Date(data.fetchedAt).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'});
       status.textContent=(data.stale?'Refresh unavailable. Showing saved totals from ':'Last refreshed ')+updated;
+      if(!data.days.some(d=>typeof d.cutoffReached==='boolean'))status.textContent+=' · Saved before rollovers were added. Refresh for the new calculation.';
     }catch(error){if(active(id))status.textContent='Unable to load Order Totals. '+error.message;}
     finally{if(active(id)){refreshButton.disabled=false;refreshCcUsage();}}
   }
