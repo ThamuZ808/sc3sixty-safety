@@ -1356,11 +1356,29 @@ async function renderStaffCostBreakdown(token){
     $('costCurrent').disabled=busy||week>=portalMonday();
     $('costRefresh').disabled=busy;
   }
-  async function loadWeek(success=''){
+  async function loadWeek(success='',refreshCartonCloud=false){
     const selected=week,id=++request;
+    const savedCost=record?.cost_aud==null?null:Number(record.cost_aud);
+    const draftCost=refreshCartonCloud&&!controls.disabled&&amount(form,'cost')!==savedCost?form.elements.cost.value:undefined;
     $('costWeekLabel').textContent=weekLabel(selected);
-    controls.disabled=true;navigation(true);status.textContent='Loading week…';
+    controls.disabled=true;navigation(true);status.textContent=refreshCartonCloud?'Re-checking CartonCloud for this week…':'Loading week…';
+    const refreshButton=$('costRefresh');
+    if(refreshCartonCloud)refreshButton.textContent='Refreshing…';
+    let issues=[];
     try{
+      if(refreshCartonCloud){
+        try{
+          const response=await client.functions.invoke('ecommerce-held-orders',{body:{action:'refresh_cost_breakdown',weekStart:selected}});
+          if(response.error){
+            let detail;
+            try{detail=await response.error.context?.json();}catch{}
+            throw Error(detail?.error||response.error.message);
+          }
+          if(response.data?.weekStart!==selected)throw Error(response.data?.error||'Weekly refresh response unavailable');
+          issues=response.data.issues||[];
+        }catch(error){issues=[error.message];}
+        if(!active(id))return;
+      }
       const [result,history]=await Promise.all([
         client.rpc('staff_weekly_cost_live',{p_week:selected}),
         client.rpc('staff_weekly_cost_history')
@@ -1379,13 +1397,18 @@ async function renderStaffCostBreakdown(token){
       warning.hidden=missing===0;
       warning.textContent=missing===1?'One container PO could not be classified because its pallet count was unavailable.':
         missing+' container POs could not be classified because their pallet counts were unavailable.';
+      if(draftCost!==undefined)form.elements.cost.value=draftCost;
       showSummary();
       controls.disabled=false;
       if(history.error)$('costHistory').textContent='Unable to load saved weeks.';
       else showHistory(history.data||[]);
-      status.textContent=success;
+      status.textContent=issues.length?'Some figures could not be refreshed. '+issues.join(' · '):refreshCartonCloud?'Week refreshed.':success;
     }catch(error){if(active(id))status.textContent='Unable to load this week. '+error.message;}
-    finally{if(active(id))navigation(false);}
+    finally{if(active(id)){
+      refreshButton.textContent='Refresh';
+      navigation(false);
+      if(refreshCartonCloud)refreshCcUsage();
+    }}
   }
   function changeWeek(date){
     if(saving||date===week||date>portalMonday())return;
@@ -1394,7 +1417,9 @@ async function renderStaffCostBreakdown(token){
   $('costPrevious').onclick=()=>changeWeek(shiftDay(week,-7));
   $('costNext').onclick=()=>changeWeek(shiftDay(week,7));
   $('costCurrent').onclick=()=>changeWeek(portalMonday());
-  $('costRefresh').onclick=()=>loadWeek();
+  $('costRefresh').onclick=()=>{
+    if(confirm('Re-check Cost Breakdown for '+weekLabel(week)+'? This will use CartonCloud API calls.'))return loadWeek('',true);
+  };
   form.oninput=showSummary;
   form.onsubmit=async event=>{
     event.preventDefault();
