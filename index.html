@@ -2121,29 +2121,41 @@ async function renderSupervisorDashboard(token,status,faults,go){
   if(otherRefresh)otherRefresh.onclick=refresh.onclick;
   await update(false);
 
-  // Reload the saved E-Commerce figures once, 5 minutes after scheduled Refresh 3 (Mon-Fri, Melbourne).
-  const slot=(await client.from('ecommerce_refresh_settings').select('*').eq('slot',3).maybeSingle()).data;
-  if(!active()||!slot?.enabled)return;
-  const [h,m]=slot.refresh_time.split(':').map(Number),due=h*60+m+5;
+  // Reload cached figures after each enabled scheduled refresh (no CartonCloud calls).
+  const settings=await client.from('ecommerce_refresh_settings').select('slot,refresh_time,enabled').eq('enabled',true);
+  if(!active()||settings.error||!settings.data?.length)return;
+  const slots=settings.data.map(slot=>{
+    const [h,m]=slot.refresh_time.split(':').map(Number);
+    return {slot:slot.slot,due:h*60+m+5};
+  }).sort((a,b)=>a.due-b.due);
   const clock=()=>{
     const now=new Date(),zone={timeZone:'Australia/Melbourne'};
     const [hh,mm]=now.toLocaleTimeString('en-GB',zone).split(':').map(Number);
     const weekday=!['Sat','Sun'].includes(now.toLocaleDateString('en-US',{...zone,weekday:'short'}));
-    return {day:portalDate(now),ready:weekday&&hh*60+mm>=due};
+    const due=weekday?slots.filter(slot=>hh*60+mm>=slot.due).at(-1):null;
+    return due?{key:portalDate(now)+':'+due.slot,date:portalDate(now),minutes:due.due-5}:null;
   };
-  let done=clock().ready?clock().day:null;
+  let done=null,reading=false;
   const timer=setInterval(async()=>{
     if(!active()){clearInterval(timer);return;}
-    const {day,ready}=clock();
-    if(!ready||done===day)return;
-    done=day;
-    try{const snapshot=await fetchEcomDashboardSnapshot(false);if(active())showEcomDashboardSnapshot(snapshot);}catch{done=null;}
+    const due=clock();
+    if(!due||done===due.key||reading)return;
+    reading=true;
+    try{
+      const snapshot=await fetchEcomDashboardSnapshot(false);
+      if(active()&&snapshot){
+        showEcomDashboardSnapshot(snapshot);
+        const fetched=new Date(snapshot.updated_at);
+        const [h,m]=fetched.toLocaleTimeString('en-GB',{timeZone:'Australia/Melbourne'}).split(':').map(Number);
+        if(portalDate(fetched)===due.date&&h*60+m>=due.minutes)done=due.key;
+      }
+    }catch{}finally{reading=false;}
   },60000);
 }
 
 async function renderEcomSettings(){
 const t=generation,active=()=>t===generation&&page==='Ecom Settings';
-app.innerHTML='<div class="dashboard-heading-row"><h1>Settings</h1></div><section class="card"><h2>Dashboard</h2><div id="ecomRefreshStatus" class="muted" role="status">Loading last refresh…</div><div class="actions"><button class="primary" id="ecomDashboardRefresh">Refresh Dashboard</button></div></section><section class="card"><h2>Automatic Refreshes</h2><p class="muted">Melbourne time · Monday to Friday</p><p class="muted">Refreshes 1 and 2 update stock shortages. Refresh 3 updates Order Totals and the E-Commerce dashboard figures.</p><div id="ecomRefreshSlots">Loading…</div><div id="ecomSaveStatus" class="muted" role="status"></div><div class="actions"><button class="primary" id="ecomSaveSchedule" disabled>Save Settings</button></div></section><details class="card" id="ecomApiBreakdown"><summary style="cursor:pointer;font-weight:700">API Usage</summary><p class="muted">This week · Melbourne time · CartonCloud requests</p><div id="ecomApiBreakdownRows" role="status">Expand to load usage.</div></details>';
+app.innerHTML='<div class="dashboard-heading-row"><h1>Settings</h1></div><section class="card"><h2>Dashboard</h2><div id="ecomRefreshStatus" class="muted" role="status">Loading last refresh…</div><div class="actions"><button class="primary" id="ecomDashboardRefresh">Refresh Dashboard</button></div></section><section class="card"><h2>Automatic Refreshes</h2><p class="muted">Melbourne time · Monday to Friday</p><p class="muted">All three refreshes update Order Totals and the E-Commerce dashboard figures. Refreshes 1 and 2 also update stock shortages.</p><div id="ecomRefreshSlots">Loading…</div><div id="ecomSaveStatus" class="muted" role="status"></div><div class="actions"><button class="primary" id="ecomSaveSchedule" disabled>Save Settings</button></div></section><details class="card" id="ecomApiBreakdown"><summary style="cursor:pointer;font-weight:700">API Usage</summary><p class="muted">This week · Melbourne time · CartonCloud requests</p><div id="ecomApiBreakdownRows" role="status">Expand to load usage.</div></details>';
 let slots=[],saving=false;
 function showSnapshot(x){$('ecomRefreshStatus').textContent=x?(x.stale?'Refresh unavailable. Saved earlier at ':'Last refreshed: ')+new Date(x.updated_at).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'})+' · '+x.unfulfilled+' unfulfilled · '+x.fulfilled+' fulfilled · '+(x.awaiting_stock??'—')+' awaiting stock':'No Order Totals saved for this workday.';}
 function showSlots(){const root=$('ecomRefreshSlots');root.innerHTML=slots.map(s=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #dce3e9"><label style="margin:0;flex:1">Refresh '+s.slot+'<input type="time" id="ecomTime'+s.slot+'" value="'+esc(s.refresh_time.slice(0,5))+'" required></label><label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="ecomEnabled'+s.slot+'" '+(s.enabled?'checked':'')+' style="width:auto;margin:0">Enabled</label></div>').join('');$('ecomSaveSchedule').disabled=false;}
