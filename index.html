@@ -1931,10 +1931,11 @@ async function renderEcomOrderTotals(){
     const status=$('orderTotalsStatus'), table=$('orderTotalsDays');
     const dates=Array.from({length:5},(_,index)=>shiftDay(selected,index));
     const today=portalDate();
-    function draw(days){
+    function draw(days,fetchedAt){
+      const observed=fetchedAt?portalDate(new Date(fetchedAt)):null;
       table.innerHTML=dates.map(date=>{
         const row=days?.find(d=>d.date===date);
-        const value=field=>date<=today&&Number.isFinite(row?.[field])?formatNumber.format(row[field]):'—';
+        const value=field=>date<=today&&date<=observed&&Number.isFinite(row?.[field])?formatNumber.format(row[field]):'—';
         return '<tr><th scope="row">'+esc(formatDay.format(new Date(date+'T12:00:00Z')))+'</th><td>'+value('totalOrders')+
           '</td><td>'+value('fulfilledOrders')+'</td><td>'+value('itemsDespatched')+'</td><td>'+value('outOfStockOrders')+'</td></tr>';
       }).join('');
@@ -1951,7 +1952,7 @@ async function renderEcomOrderTotals(){
       if(data?.weekStart!==selected||!Array.isArray(data.days)||data.days.length!==5||
         !data.days.every((d,i)=>d.date===dates[i]&&[d.totalOrders,d.fulfilledOrders,d.itemsDespatched].every(Number.isFinite)))
         throw Error('Incomplete order totals received');
-      draw(data.days);
+      draw(data.days,data.fetchedAt);
       const updated=new Date(data.fetchedAt).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'});
       status.textContent=(data.stale?'Refresh unavailable. Showing saved totals from ':'Last refreshed ')+updated;
       if(!data.days.some(d=>typeof d.cutoffReached==='boolean'))status.textContent+=' · Saved before rollovers were added. Refresh for the new calculation.';
