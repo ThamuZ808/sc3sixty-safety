@@ -1307,7 +1307,7 @@ async function renderStaffCostBreakdown(token){
   const number=new Intl.NumberFormat('en-AU',{maximumFractionDigits:2});
   const readOnly=new Set(['hours','overtime','ecom_dispatched']);
   const source={hand_20:'Finished Adhoc jobs',hand_40:'Finished Adhoc jobs',
-    orders_dispatched:'CartonCloud',fork_20:'CartonCloud',fork_40:'CartonCloud'};
+    orders_dispatched:'CartonCloud',pallets_dispatched:'CartonCloud',fork_20:'CartonCloud',fork_40:'CartonCloud'};
   const display=(value,format=number)=>Number.isFinite(value)?format.format(value):'—';
   const placeholder=value=>Number.isFinite(value)?String(value):'';
   function input(key,label,decimal){
@@ -1375,7 +1375,7 @@ async function renderStaffCostBreakdown(token){
           input.value=live??'';
           continue;
         }
-        input.value=saved??'';
+        input.value=saved??(key==='pallets_dispatched'?(live??''):'');
         input.placeholder=placeholder(live);
         $('costSource-'+key).textContent=Number.isFinite(live)?source[key]+' · '+number.format(live):
           saved!==undefined?'Saved figure':source[key]?'No portal figure available':'Manual count';
