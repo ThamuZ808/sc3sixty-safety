@@ -1296,7 +1296,8 @@ async function renderStaffCostBreakdown(token){
   const currency=new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'});
   const number=new Intl.NumberFormat('en-AU',{maximumFractionDigits:2});
   const readOnly=new Set(['hours','overtime','ecom_dispatched']);
-  const source={hand_20:'Finished Adhoc jobs',hand_40:'Finished Adhoc jobs'};
+  const source={hand_20:'Finished Adhoc jobs',hand_40:'Finished Adhoc jobs',
+    orders_dispatched:'CartonCloud',fork_20:'CartonCloud',fork_40:'CartonCloud'};
   const display=(value,format=number)=>Number.isFinite(value)?format.format(value):'—';
   const placeholder=value=>Number.isFinite(value)?String(value):'';
   function input(key,label,decimal){
@@ -1314,7 +1315,7 @@ async function renderStaffCostBreakdown(token){
     '<div class="card"><div class="metric" id="costOvertimePercent">—</div>Overtime %</div></div>'+
     '<label for="costAmount">Weekly cost (AUD)</label><input id="costAmount" name="cost" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal">'+
     sections.map(([label,entries])=>'<fieldset class="cost-activity-group"><legend>'+label+'</legend><div class="cost-week-values">'+entries.map(args=>input(...args)).join('')+'</div></fieldset>').join('')+
-    '<div class="actions"><button type="submit" class="primary">Save Week</button></div></fieldset><p role="status" id="costStatus"></p></form></section>'+
+    '<p id="costContainerWarning" class="warning" hidden></p><div class="actions"><button type="submit" class="primary">Save Week</button></div></fieldset><p role="status" id="costStatus"></p></form></section>'+
     '<section class="card"><h2>Saved Weeks</h2><div id="costHistory" class="cost-history-scroll"></div></section>';
   const form=$('costForm'),controls=form.querySelector('fieldset'),status=$('costStatus');
   const liveInputs={};
@@ -1369,6 +1370,10 @@ async function renderStaffCostBreakdown(token){
         $('costSource-'+key).textContent=Number.isFinite(live)?source[key]+' · '+number.format(live):
           saved!==undefined?'Saved figure':source[key]?'No portal figure available':'Manual count';
       }
+      const missing=data.live?.fork_unclassified??0,warning=$('costContainerWarning');
+      warning.hidden=missing===0;
+      warning.textContent=missing===1?'One container PO could not be classified because its pallet count was unavailable.':
+        missing+' container POs could not be classified because their pallet counts were unavailable.';
       showSummary();
       controls.disabled=false;
       if(history.error)$('costHistory').textContent='Unable to load saved weeks.';
