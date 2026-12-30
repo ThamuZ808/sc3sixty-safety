@@ -1942,14 +1942,8 @@ async function renderEcomOrderTotals(){
     draw();
     status.textContent='Loading order totals…';
     try{
-      const r=await client.functions.invoke('ecommerce-held-orders',{body:{action:'order_totals',weekStart:selected,refresh}});
-      if(r.error){
-        let detail;
-        try{detail=await r.error.context.json();}catch{}
-        throw Error(detail?.error||r.error.message);
-      }
+      const data=await fetchPortalOrderTotals(selected,refresh);
       if(!active(id))return;
-      const data=r.data;
       if(data?.weekStart===selected&&data.days===null&&data.fetchedAt===null){
         status.textContent='No saved totals for this week. Use Refresh to load them.';
         return;
@@ -1975,19 +1969,35 @@ function showEcomDashboardSnapshot(snapshot){
     ['Unfulfilled Orders',snapshot?.unfulfilled,'#b7791f'],['Fulfilled Orders',snapshot?.fulfilled,'#237b48'],
     ['Awaiting Stock',snapshot?.awaiting_stock,'#b42318']
   ].map(([name,value,color])=>'<div style="min-width:0;border:1px solid #dce3e9;border-radius:8px;padding:8px 3px;text-align:center;display:flex;flex-direction:column;justify-content:center"><span style="font-size:clamp(10px,2.8vw,13px);line-height:1.2;min-height:2.4em;display:flex;align-items:center;justify-content:center">'+name+'</span><b style="font-size:24px;color:'+color+'">'+(Number.isInteger(value)?value:'—')+'</b></div>').join('');
-  $('ecomDashboardUpdated').textContent=snapshot?'Last refreshed: '+new Date(snapshot.updated_at).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'}):'Not refreshed yet';
+  $('ecomDashboardUpdated').textContent=snapshot
+    ? new Date(snapshot.date+'T12:00:00Z').toLocaleDateString('en-AU',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'})+
+      ' · '+(snapshot.stale?'Refresh unavailable. Saved earlier at ':'Last refreshed: ')+
+      new Date(snapshot.updated_at).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'})
+    : 'No Order Totals saved for this workday.';
 }
-async function fetchEcomDashboardSnapshot(refresh){
-  if(!refresh)return unwrap(await client.from('ecommerce_dashboard_snapshot').select('*').eq('id',1).maybeSingle());
-  const response=await client.functions.invoke('ecommerce-held-orders',{body:{action:'refresh_dashboard'}});
+async function fetchPortalOrderTotals(week,refresh){
+  const response=await client.functions.invoke('ecommerce-held-orders',{body:{action:'order_totals',weekStart:week,refresh}});
   if(response.error){
     let detail;
     try{detail=await response.error.context?.json();}catch{}
     throw Error(detail?.error||response.error.message);
   }
-  const snapshot=response.data?.snapshot;
-  if(!snapshot)throw Error(response.data?.error||'Updated E-Commerce counts unavailable');
-  return snapshot;
+  if(response.data?.error)throw Error(response.data.error);
+  return response.data;
+}
+function ecomDashboardFromOrderTotals(data,week,today){
+  if(data?.weekStart!==week||!data.fetchedAt||!Number.isFinite(Date.parse(data.fetchedAt)))return null;
+  const date=today>shiftDay(week,4)?shiftDay(week,4):today;
+  const row=data.days?.find(day=>day.date===date);
+  if(!row||date>portalDate(new Date(data.fetchedAt))||
+    !Number.isSafeInteger(row.totalOrders)||!Number.isSafeInteger(row.fulfilledOrders))return null;
+  return {unfulfilled:Math.max(0,row.totalOrders-row.fulfilledOrders),fulfilled:row.fulfilledOrders,
+    awaiting_stock:Number.isSafeInteger(row.outOfStockOrders)?row.outOfStockOrders:null,
+    updated_at:data.fetchedAt,stale:data.stale===true,date};
+}
+async function fetchEcomDashboardSnapshot(refresh){
+  const today=portalDate(),week=portalMonday();
+  return ecomDashboardFromOrderTotals(await fetchPortalOrderTotals(week,refresh),week,today);
 }
 async function renderSupervisorDashboard(token,status,faults,go){
   const active=()=>token===generation&&page==='Dashboard';
@@ -2076,7 +2086,7 @@ async function renderSupervisorDashboard(token,status,faults,go){
         .filter(([,result])=>result.status==='rejected').map(([label])=>label);
       notice.hidden=!manual&&!failed.length;
       notice.textContent=failed.length?'Could not update '+failed.join(', ')+'. Previous figures are shown where available.':
-        manual?'Dashboard updated.':'';
+        manual?(ecom.value?.stale?'Dashboard updated. E-Commerce is showing its saved figures.':'Dashboard updated.') : '';
       if(manual)await refreshCcUsage();
     }finally{
       updating=false;
@@ -2094,16 +2104,16 @@ async function renderSupervisorDashboard(token,status,faults,go){
 
 async function renderEcomSettings(){
 const t=generation,active=()=>t===generation&&page==='Ecom Settings';
-app.innerHTML='<div class="dashboard-heading-row"><h1>Settings</h1></div><section class="card"><h2>Dashboard</h2><div id="ecomRefreshStatus" class="muted" role="status">Loading last refresh…</div><div class="actions"><button class="primary" id="ecomDashboardRefresh">Refresh Dashboard</button></div></section><section class="card"><h2>Automatic Refreshes</h2><p class="muted">Melbourne time · Monday to Friday</p><p class="muted">Refreshes 1 and 2 update dashboard and stock shortages. Refresh 3 updates dashboard and Order Totals.</p><div id="ecomRefreshSlots">Loading…</div><div id="ecomSaveStatus" class="muted" role="status"></div><div class="actions"><button class="primary" id="ecomSaveSchedule" disabled>Save Settings</button></div></section><details class="card" id="ecomApiBreakdown"><summary style="cursor:pointer;font-weight:700">API Usage</summary><p class="muted">This week · Melbourne time · CartonCloud requests</p><div id="ecomApiBreakdownRows" role="status">Expand to load usage.</div></details>';
+app.innerHTML='<div class="dashboard-heading-row"><h1>Settings</h1></div><section class="card"><h2>Dashboard</h2><div id="ecomRefreshStatus" class="muted" role="status">Loading last refresh…</div><div class="actions"><button class="primary" id="ecomDashboardRefresh">Refresh Dashboard</button></div></section><section class="card"><h2>Automatic Refreshes</h2><p class="muted">Melbourne time · Monday to Friday</p><p class="muted">Refreshes 1 and 2 update stock shortages. Refresh 3 updates Order Totals and the E-Commerce dashboard figures.</p><div id="ecomRefreshSlots">Loading…</div><div id="ecomSaveStatus" class="muted" role="status"></div><div class="actions"><button class="primary" id="ecomSaveSchedule" disabled>Save Settings</button></div></section><details class="card" id="ecomApiBreakdown"><summary style="cursor:pointer;font-weight:700">API Usage</summary><p class="muted">This week · Melbourne time · CartonCloud requests</p><div id="ecomApiBreakdownRows" role="status">Expand to load usage.</div></details>';
 let slots=[],saving=false;
-function showSnapshot(x){$('ecomRefreshStatus').textContent=x?'Last refreshed: '+new Date(x.updated_at).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'})+' · '+x.unfulfilled+' unfulfilled · '+x.fulfilled+' fulfilled · '+x.awaiting_stock+' awaiting stock':'Dashboard has not been refreshed yet.';}
+function showSnapshot(x){$('ecomRefreshStatus').textContent=x?(x.stale?'Refresh unavailable. Saved earlier at ':'Last refreshed: ')+new Date(x.updated_at).toLocaleString('en-AU',{timeZone:'Australia/Melbourne'})+' · '+x.unfulfilled+' unfulfilled · '+x.fulfilled+' fulfilled · '+(x.awaiting_stock??'—')+' awaiting stock':'No Order Totals saved for this workday.';}
 function showSlots(){const root=$('ecomRefreshSlots');root.innerHTML=slots.map(s=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #dce3e9"><label style="margin:0;flex:1">Refresh '+s.slot+'<input type="time" id="ecomTime'+s.slot+'" value="'+esc(s.refresh_time.slice(0,5))+'" required></label><label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="ecomEnabled'+s.slot+'" '+(s.enabled?'checked':'')+' style="width:auto;margin:0">Enabled</label></div>').join('');$('ecomSaveSchedule').disabled=false;}
 async function call(body){const r=await client.functions.invoke('ecommerce-held-orders',{body});if(r.error){let message=r.error.message;try{const data=await r.error.context?.json();if(data?.error)message=data.error;}catch{}throw Error(message);}if(r.data?.error)throw Error(r.data.error);return r.data;}
 async function loadApiBreakdown(){const out=$('ecomApiBreakdownRows');if(!out||!active())return;out.textContent='Loading…';try{const data=await call({action:'api_usage_breakdown'});if(!active()||!out.isConnected)return;const categories=[['authentication','Authentication'],['dashboard','Dashboard'],['out_of_stock','Out of Stock'],['stock_preview','Stock Preview'],['restock_creation','Restock Creation'],['catalogue','Product Catalogue'],['pending_orders','Pending Orders'],['unclassified','Unclassified']];const counts=data.counts||{},total=categories.reduce((sum,[key])=>sum+Number(counts[key]||0),0);out.innerHTML='<table class="report-table" style="width:100%"><thead><tr><th>Category</th><th style="text-align:right">Calls This Week</th></tr></thead><tbody>'+categories.map(([key,label])=>'<tr><td>'+esc(label)+'</td><td style="text-align:right">'+esc(Number(counts[key]||0).toLocaleString('en-AU'))+'</td></tr>').join('')+'<tr><td><b>Total</b></td><td style="text-align:right"><b>'+esc(total.toLocaleString('en-AU'))+'</b></td></tr></tbody></table>';}catch(e){if(active()&&out.isConnected)out.textContent='Unable to load API usage: '+e.message;}}
 $('ecomApiBreakdown').ontoggle=()=>{if($('ecomApiBreakdown').open)loadApiBreakdown();};
 $('ecomDashboardRefresh').onclick=async()=>{const b=$('ecomDashboardRefresh');b.disabled=true;b.textContent='Refreshing…';try{const snapshot=await fetchEcomDashboardSnapshot(true);if(active())showSnapshot(snapshot);}catch(e){if(active())$('ecomRefreshStatus').textContent='Refresh failed: '+e.message;}finally{if(active()){b.disabled=false;b.textContent='Refresh Dashboard';refreshCcUsage();if($('ecomApiBreakdown').open)loadApiBreakdown();}}};
 $('ecomSaveSchedule').onclick=async()=>{if(saving)return;const next=slots.map(s=>({slot:s.slot,refresh_time:$('ecomTime'+s.slot).value,enabled:$('ecomEnabled'+s.slot).checked,updated_at:s.updated_at}));if(next.some(s=>!s.refresh_time)){ $('ecomSaveStatus').textContent='Enter a time for each refresh.';return;}const times=next.filter(s=>s.enabled).map(s=>s.refresh_time);if(new Set(times).size!==times.length){$('ecomSaveStatus').textContent='Enabled refresh times must be different.';return;}saving=true;$('ecomSaveSchedule').disabled=true;$('ecomSaveStatus').textContent='Saving…';$('ecomRefreshSlots').querySelectorAll('input').forEach(x=>x.disabled=true);try{const data=await call({action:'save_refresh_settings',slots:next});if(active()){slots=data.slots;showSlots();$('ecomSaveStatus').textContent='Settings saved.';}}catch(e){if(active())$('ecomSaveStatus').textContent=e.message;}finally{saving=false;if(active()){$('ecomSaveSchedule').disabled=false;$('ecomRefreshSlots').querySelectorAll('input').forEach(x=>x.disabled=false);}}};
-try{const [settings,snapshot]=await Promise.all([client.from('ecommerce_refresh_settings').select('*').order('slot'),client.from('ecommerce_dashboard_snapshot').select('*').eq('id',1).maybeSingle()]);if(!active())return;slots=unwrap(settings);if(slots.length!==3)throw Error('Refresh settings unavailable');showSlots();showSnapshot(unwrap(snapshot));}catch(e){if(active())$('ecomSaveStatus').textContent='Unable to load settings: '+e.message;}
+try{const [settings,snapshot]=await Promise.all([client.from('ecommerce_refresh_settings').select('*').order('slot'),fetchEcomDashboardSnapshot(false)]);if(!active())return;slots=unwrap(settings);if(slots.length!==3)throw Error('Refresh settings unavailable');showSlots();showSnapshot(snapshot);}catch(e){if(active())$('ecomSaveStatus').textContent='Unable to load settings: '+e.message;}
 }
 
 let unmappedSelection=null;
