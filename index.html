@@ -1962,11 +1962,82 @@ app.innerHTML=`<h1>Staff / Hours Settings</h1>
 <label for="npCustomerSearch">Find a customer</label><input id="npCustomerSearch" type="search" disabled>
 <div id="npCustomerList" class="np-customers-list"></div><p id="npCustomerEmpty" class="muted" hidden>No customers match your search.</p>
 <p id="npCustomerStatus" role="status"></p></div></details>
-<details class="card" style="margin-top:16px"><summary style="font-weight:700;cursor:pointer">Attendance Enable / Disable</summary><div style="padding-top:16px"><div class="line"><b id="attendanceAvailability">System: ${s.enabled?'Enabled':'Disabled'}</b><button type="button" id="attendanceToggle" style="background:${s.enabled?'#dc2626':'#16a34a'};color:white">${s.enabled?'Disable Attendance':'Enable Attendance'}</button></div><p id="attendanceToggleMsg" role="status"></p><h2>Warehouse Location</h2><p>${esc(s.site_address)}</p><p class="muted">Disable attendance before changing the warehouse location. Staff cannot clock in or out while disabled.</p><form id="siteForm"><label>Latitude</label><input name="lat" type="number" step="any" required value="${esc(s.latitude??'')}"><label>Longitude</label><input name="lon" type="number" step="any" required value="${esc(s.longitude??'')}"><label>Radius (metres)</label><input name="radius" type="number" min="50" max="500" required value="${s.radius_metres}"><button type="button" id="captureLocation">Use Current Device Location</button><button class="primary">Save Location</button><p role="status"></p></form></div></details>`;
+<details class="card" style="margin-top:16px"><summary style="font-weight:700;cursor:pointer">Attendance Enable / Disable</summary><div style="padding-top:16px"><div class="line"><b id="attendanceAvailability">System: ${s.enabled?'Enabled':'Disabled'}</b><button type="button" id="attendanceToggle" style="background:${s.enabled?'#dc2626':'#16a34a'};color:white">${s.enabled?'Disable Attendance':'Enable Attendance'}</button></div><p id="attendanceToggleMsg" role="status"></p><h2>Warehouse Location</h2><p>${esc(s.site_address)}</p><p class="muted">Disable attendance before changing the warehouse location. Staff cannot clock in or out while disabled.</p><form id="siteForm"><label>Latitude</label><input name="lat" type="number" step="any" required value="${esc(s.latitude??'')}"><label>Longitude</label><input name="lon" type="number" step="any" required value="${esc(s.longitude??'')}"><label>Radius (metres)</label><input name="radius" type="number" min="50" max="500" required value="${s.radius_metres}"><button type="button" id="captureLocation">Use Current Device Location</button><button class="primary">Save Location</button><p role="status"></p></form></div></details>
+<details class="card" id="attendanceTestLocation"><summary style="font-weight:700;cursor:pointer">Attendance Test Location</summary>
+  <p class="muted">Optional second location for testing clock-in and clock-out. These actions use live attendance records.</p>
+  <div class="line">
+    <b id="testLocationStatus">Test location: ${s.test_location_enabled?'Enabled':'Disabled'}</b>
+    <button type="button" id="testLocationToggle">${s.test_location_enabled?'Disable Test Location':'Enable Test Location'}</button>
+  </div>
+  <p id="testLocationToggleMsg" role="status"></p>
+  <form id="testSiteForm">
+    <label>Test address or label<input name="address" maxlength="250" value="${esc(s.test_site_address??'')}"></label>
+    <label>Latitude<input name="lat" type="number" min="-90" max="90" step="any" required value="${esc(s.test_latitude??'')}"></label>
+    <label>Longitude<input name="lon" type="number" min="-180" max="180" step="any" required value="${esc(s.test_longitude??'')}"></label>
+    <label>Radius (metres)<input name="radius" type="number" min="50" max="500" required value="${esc(s.test_radius_metres??200)}"></label>
+    <button type="button" id="captureTestLocation">Use Current Device Location</button>
+    <button type="submit" class="primary">Save Test Location</button>
+    <p role="status"></p>
+  </form>
+</details>`;
 bindNpWarehouseCustomers(token);
-let enabled=s.enabled;const toggle=$('attendanceToggle');toggle.onclick=async()=>{const next=!enabled;if(!confirm(next?'Enable attendance at the saved warehouse location?':'Disable attendance? Staff will be unable to clock in or out until re-enabled.'))return;toggle.disabled=true;try{unwrap(await client.rpc('set_attendance_enabled',{p_enabled:next,p_expected:enabled}));enabled=next;if(token!==generation)return;$('attendanceAvailability').textContent='System: '+(enabled?'Enabled':'Disabled');toggle.textContent=enabled?'Disable Attendance':'Enable Attendance';toggle.style.background=enabled?'#dc2626':'#16a34a';toggle.style.color='white';$('attendanceToggleMsg').textContent=enabled?'Attendance enabled.':'Attendance disabled. You can now save the warehouse location.';}catch(e){if(token===generation)$('attendanceToggleMsg').textContent=e.message;}finally{toggle.disabled=false;}};
-const f=$('siteForm');$('captureLocation').onclick=()=>{navigator.geolocation.getCurrentPosition(p=>{f.elements.lat.value=p.coords.latitude;f.elements.lon.value=p.coords.longitude;f.querySelector('[role=status]').textContent='Accuracy: '+Math.round(p.coords.accuracy)+' m. Confirm this is the warehouse before saving.';},()=>{f.querySelector('[role=status]').textContent='Location unavailable';},{enableHighAccuracy:true,timeout:15000,maximumAge:0});};
+let enabled=s.enabled,testEnabled=s.test_location_enabled===true;const toggle=$('attendanceToggle');toggle.onclick=async()=>{const next=!enabled;if(!confirm(next?(testEnabled?'Enable attendance at the warehouse and test locations?':'Enable attendance at the saved warehouse location?'):'Disable attendance? Staff will be unable to clock in or out until re-enabled.'))return;toggle.disabled=true;try{unwrap(await client.rpc('set_attendance_enabled',{p_enabled:next,p_expected:enabled}));enabled=next;if(token!==generation)return;$('attendanceAvailability').textContent='System: '+(enabled?'Enabled':'Disabled');toggle.textContent=enabled?'Disable Attendance':'Enable Attendance';toggle.style.background=enabled?'#dc2626':'#16a34a';toggle.style.color='white';$('attendanceToggleMsg').textContent=enabled?'Attendance enabled.':'Attendance disabled. You can now save the warehouse location.';}catch(e){if(token===generation)$('attendanceToggleMsg').textContent=e.message;}finally{toggle.disabled=false;}};
+function bindLocationCapture(button,form,confirmation){
+  const message=form.querySelector('[role=status]');
+  button.onclick=()=>{
+    if(!navigator.geolocation){message.textContent='Location unavailable.';return;}
+    navigator.geolocation.getCurrentPosition(position=>{
+      if(!form.isConnected)return;
+      form.elements.lat.value=position.coords.latitude;
+      form.elements.lon.value=position.coords.longitude;
+      message.textContent='Accuracy: '+Math.round(position.coords.accuracy)+' m. '+confirmation;
+    },()=>{message.textContent='Location unavailable.';},{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  };
+}
+const f=$('siteForm');
+bindLocationCapture($('captureLocation'),f,'Confirm this is the warehouse before saving.');
 f.onsubmit=async e=>{e.preventDefault();const button=f.querySelector('button.primary');button.disabled=true;try{unwrap(await client.rpc('save_attendance_location',{p_lat:Number(f.elements.lat.value),p_lon:Number(f.elements.lon.value),p_radius:Number(f.elements.radius.value)}));f.querySelector('[role=status]').textContent='Location saved. Attendance remains disabled.';}catch(err){f.querySelector('[role=status]').textContent=err.message;}finally{button.disabled=false;}};
+const testForm=$('testSiteForm'),testToggle=$('testLocationToggle'),testToggleMsg=$('testLocationToggleMsg');
+let configured=s.test_latitude!=null&&s.test_longitude!=null;
+function updateTestToggle(){
+  $('testLocationStatus').textContent='Test location: '+(testEnabled?'Enabled':'Disabled');
+  testToggle.textContent=testEnabled?'Disable Test Location':'Enable Test Location';
+  testToggle.disabled=!configured&&!testEnabled;
+}
+updateTestToggle();
+if(!configured)testToggleMsg.textContent='Save the test location before enabling it.';
+bindLocationCapture($('captureTestLocation'),testForm,'Confirm this is the test location before saving.');
+testForm.onsubmit=async event=>{
+  event.preventDefault();
+  const button=testForm.querySelector('[type=submit]'),message=testForm.querySelector('[role=status]');
+  if(button.disabled||!testForm.reportValidity())return;
+  button.disabled=true;
+  try{
+    const fields=testForm.elements;
+    unwrap(await client.rpc('save_attendance_test_location',{
+      p_address:fields.address.value,p_lat:fields.lat.valueAsNumber,
+      p_lon:fields.lon.valueAsNumber,p_radius:fields.radius.valueAsNumber
+    }));
+    if(token!==generation)return;
+    configured=true;
+    updateTestToggle();
+    testToggleMsg.textContent='';
+    message.textContent='Test location saved.';
+  }catch(error){message.textContent=error.message;}
+  finally{button.disabled=false;}
+};
+testToggle.onclick=async()=>{
+  const next=!testEnabled;
+  if(next&&!confirm('Enable attendance at the saved test location?'))return;
+  testToggle.disabled=true;
+  try{
+    unwrap(await client.rpc('set_attendance_test_location_enabled',{p_enabled:next,p_expected:testEnabled}));
+    if(token!==generation)return;
+    testEnabled=next;
+    testToggleMsg.textContent=testEnabled?'Test location enabled.':'Test location disabled.';
+  }catch(error){testToggleMsg.textContent=error.message;}
+  finally{if(token===generation)updateTestToggle();}
+};
 }
 function printThermalQR(canvas,heading,code,instruction){if(!canvas)return alert('QR code unavailable');const w=window.open('','_blank');if(!w)return alert('Allow pop-ups to print');w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>4 x 6 QR Label</title><style>@page{size:4in 6in;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:white;color:black}body{font-family:Arial,sans-serif}section{width:4in;height:6in;padding:0.18in;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:0.13in;overflow:hidden}h1{font-size:24pt;line-height:1.12;margin:0;overflow-wrap:anywhere;max-width:100%}.code{font-size:20pt;font-weight:bold;margin:0;overflow-wrap:anywhere;max-width:100%}.qr{padding:0.25in;background:white;flex:none}img{display:block;width:2.8in;height:2.8in;image-rendering:pixelated}p{font-size:17pt;font-weight:bold;line-height:1.2;margin:0;max-width:100%}@media screen{section{outline:1px solid #aaa;margin:12px auto}}@media print{section{break-inside:avoid;page-break-inside:avoid}}</style></head><body><section><h1>${esc(heading)}</h1>${code?'<div class="code">'+esc(code)+'</div>':''}<div class="qr"><img alt="QR code" src="${canvas.toDataURL()}"></div><p>${esc(instruction)}</p></section></body></html>`);w.document.close();Promise.all(Array.from(w.document.images).map(im=>im.decode())).then(()=>{w.focus();w.print();}).catch(()=>{w.focus();});}
 function openDriverQr(){
