@@ -53,7 +53,7 @@ progress{width:100%;accent-color:#16764b} @media print{header,nav,.no-print,butt
 .adhoc-task-body .adhoc-task-controls{display:flex;flex-wrap:wrap}
 .adhoc-task-body .adhoc-task-controls button{width:auto}
 .adhoc-task-order-details{margin-bottom:8px}
-</style><style>.personal-week-nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
+.supervisor-default-hours{border:1px solid #dce3e9;border-radius:8px;margin:12px 0;padding:10px}.supervisor-default-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px}.supervisor-default-days{display:flex;flex-wrap:wrap;gap:4px 10px}.supervisor-default-days input{width:auto;margin-right:4px}</style><style>.personal-week-nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
 .personal-week-nav button{width:auto;min-width:36px;padding:5px 8px;margin:0;background:#fff;color:#34536d;font-weight:400}
 .personal-week-nav [data-week]{text-align:center;min-width:0;font-size:clamp(12px,3.5vw,15px);line-height:1.3;color:#34536d}
 .personal-week-nav [data-today]{grid-column:1 / -1;justify-self:center;font-size:13px}
@@ -1377,7 +1377,7 @@ $('tsHolidayTest').hidden=!rows.some(row=>row.public_holiday_test?.length);
 const visible=visibleTimesheetWorkers();
 const worked=visible.filter(r=>hasWeek(r)),approved=worked.filter(r=>r.approved).length;
 $('tsTotal').textContent=hours(visible.reduce((n,r)=>n+total(r),0));$('tsApproved').textContent=approved+' / '+worked.length;$('tsWaiting').textContent=worked.length-approved;
-$('tsBody').innerHTML=visible.map((r,i)=>`<tr><td><button type="button" class="ts-person" data-ts-expand="${i}" aria-expanded="false" aria-controls="tsDetail${i}"><b>${esc(r.name)}</b><small class="${r.approved?'ts-ok':r.days.length?'ts-review':''}">${r.registration_pending?'Registration Pending':r.approved?'Approved':!hasWeek(r)?'No shifts':complete(r)?'Review':'Incomplete'}</small></button></td>${dates.map(date=>{const d=r.days.find(x=>x.work_date===date);const leave=shownLeave(r).filter(x=>x.date===date);const holiday=shownHolidays(r).find(x=>x.date===date);return '<td'+(d&&(d.pending_correction||d.payable_minutes===null)?' class="ts-alert"':'')+'>'+(d?(d.pending_correction?'Pending':d.payable_minutes===null?'Open':hours(d.payable_minutes)):holiday?'<small class="ts-public-holiday" title="Public Holiday">P/H · '+hours(holiday.minutes)+'</small>':'—')+leave.map(l=>'<small style="display:block;color:#187647">'+esc(l.type)+' · 7.50h</small>').join('')+'</td>';}).join('')}${timesheetTotalCell(r)}</tr><tr id="tsDetail${i}" class="ts-detail" hidden><td colspan="7"><div class="ts-shift-scroll"><table class="ts-shifts"><thead><tr><th>Date &amp; Day</th><th>Clock In</th><th>Clock Out</th><th>Break (min)</th><th>Payable Hours</th><th>Edit</th></tr></thead><tbody>${[...new Set([...dates,...r.days.map(d=>d.work_date)])].filter(day=>day<=today).sort().map(day=>{
+$('tsBody').innerHTML=visible.map((r,i)=>`<tr><td><button type="button" class="ts-person" data-ts-expand="${i}" aria-expanded="false" aria-controls="tsDetail${i}"><b>${esc(r.name)}</b><small class="${r.approved?'ts-ok':r.days.length?'ts-review':''}">${r.registration_pending?'Registration Pending':r.approved?'Approved':!hasWeek(r)?'No shifts':complete(r)?'Review':'Incomplete'}</small></button></td>${dates.map(date=>{const d=r.days.find(x=>x.work_date===date);const leave=shownLeave(r).filter(x=>x.date===date);const holiday=shownHolidays(r).find(x=>x.date===date);return '<td'+(d&&(d.pending_correction||d.payable_minutes===null)?' class="ts-alert"':'')+'>'+(d?(d.pending_correction?'Pending':d.payable_minutes===null?'Open':hours(d.payable_minutes)+(d.source==='Supervisor Default'?'<small class="muted">Default</small>':'')):holiday?'<small class="ts-public-holiday" title="Public Holiday">P/H · '+hours(holiday.minutes)+'</small>':'—')+leave.map(l=>'<small style="display:block;color:#187647">'+esc(l.type)+' · 7.50h</small>').join('')+'</td>';}).join('')}${timesheetTotalCell(r)}</tr><tr id="tsDetail${i}" class="ts-detail" hidden><td colspan="7"><div class="ts-shift-scroll"><table class="ts-shifts"><thead><tr><th>Date &amp; Day</th><th>Clock In</th><th>Clock Out</th><th>Break (min)</th><th>Payable Hours</th><th>Edit</th></tr></thead><tbody>${[...new Set([...dates,...r.days.map(d=>d.work_date)])].filter(day=>day<=today).sort().map(day=>{
  const d=r.days.find(shift=>shift.work_date===day);
  const fmt=t=>t?new Date(t).toLocaleTimeString('en-AU',{timeZone:'Australia/Melbourne',hour:'numeric',minute:'2-digit'}):'—';
  const date=new Date(day+'T12:00:00Z').toLocaleDateString('en-AU',{timeZone:'UTC',weekday:'short',day:'2-digit',month:'2-digit'});
@@ -1387,6 +1387,10 @@ $('tsBody').innerHTML=visible.map((r,i)=>`<tr><td><button type="button" class="t
    const holiday=shownHolidays(r).find(x=>x.date===day);
    const payable=holiday?'<span class="ts-public-holiday" title="Public Holiday">P/H · '+hours(holiday.minutes)+'</span>':'—';
    return `<tr><td>${esc(date)}</td><td>—</td><td>—</td><td>—</td><td>${payable}</td><td>${edit}</td></tr>`;
+ }
+ if(d.source==='Supervisor Default'){
+   const edit='<button type="button" class="ts-break-edit" data-add-staff="'+esc(r.staff_id)+'" data-add-date="'+esc(day)+'" aria-label="Add a recorded shift for '+esc(date)+'">✎</button>';
+   return `<tr><td>${esc(date)}</td><td>${esc(fmt(d.effective_in))}</td><td>${esc(fmt(d.effective_out))}</td><td>${d.break_override_minutes}</td><td>${hours(d.payable_minutes)}<small class="muted">Default hours</small></td><td>${edit}</td></tr>`;
  }
  const br=d.break_override_minutes??(d.effective_out?(Date.parse(d.effective_out)-Date.parse(d.effective_in)>18000000?30:0):null);return `<tr><td>${esc(date)}</td><td title="Actual: ${esc(time(d.actual_in))}">${esc(fmt(d.effective_in))}</td><td title="Actual: ${esc(time(d.actual_out))}">${esc(fmt(d.effective_out))}</td><td>${br??'—'}</td><td class="${d.pending_correction||d.payable_minutes===null||d.out_method==='Auto Midnight'?'ts-alert':''}">${d.payable_minutes===null?'Open':hours(d.payable_minutes)}${d.pending_correction?'<small>Pending correction</small>':d.out_method==='Auto Midnight'?'<small>Missed clock-out</small>':''}</td><td>${d.effective_out?'<button type="button" class="ts-break-edit" data-shift-id="'+esc(d.id)+'" aria-label="Edit shift for '+esc(date)+'">✎</button>':'<button type="button" data-shift-id="'+esc(d.id)+'" aria-label="Clock off '+esc(r.name)+' for '+esc(date)+'" '+(d.pending_correction?'disabled title="Review pending correction first"':'')+'>Clock Off</button>'}</td></tr>`;}).join('')}</tbody><tfoot><tr><th colspan="4">Weekly Total</th><th>${hours(total(r))}</th><th></th></tr></tfoot></table></div>${shownLeave(r).map(l=>`<p style="color:#187647">${esc(l.date)} — ${esc(l.type)} · 7.50h (approved)</p>`).join("")}<p class="muted ts-shift-note">Effective clock times shown. Hover over a time to see the actual recorded time.</p><div class="ts-approve-right"><button data-ts-approve="${esc(r.staff_id)}" ${!canApprove||!complete(r)||r.approved?'disabled':''}>Approve Timesheet</button></div></td></tr>`).join('')||'<tr><td colspan="7">No staff with hours or incomplete shifts this week.</td></tr>';
 $('tsFoot').innerHTML='<tr><th>Total</th>'+dates.map(date=>'<th>'+hours(visible.reduce((n,r)=>n+(r.days.find(d=>d.work_date===date)?.payable_minutes??0)+(shownHolidays(r).find(h=>h.date===date)?.minutes??0),0))+'</th>').join('')+'<th>'+hours(visible.reduce((n,r)=>n+total(r),0))+'</th></tr>';
@@ -2037,40 +2041,68 @@ $('attendanceAll').onclick=()=>selectGroup('all');$('attendancePermanent').oncli
 await refresh();
 if(active()){const timer=setInterval(()=>{if(!active()){clearInterval(timer);return;}if(!document.hidden)refresh();},30000);}
 }
-let staffRegisterTab='full';
+let staffRegisterTab='supervisor';
 async function renderStaffRegister(token,staff){
-const rows=unwrap(await client.from('staff_attendance_profiles').select('staff_id,employment_type,attendance_enabled,task_selection_enabled,alias'));if(token!==generation)return;
-const map=new Map(rows.map(r=>[r.staff_id,r]));
-const fields=s=>{const a=map.get(s.id)||{};return `<label>Name</label><input name="name" required maxlength="150" value="${esc(s.name||'')}"><label>Alias<input name="alias" maxlength="150" value="${esc(a.alias||'')}" placeholder="Optional name shown on clock-in"></label><label>Status</label><select name="active"><option value="true" ${s.active!==false?'selected':''}>Active</option><option value="false" ${s.active===false?'selected':''}>Inactive</option></select><label>Staff Type</label><select name="employment" required><option value="">Select Staff Type</option>${['Supervisor','Full-Time','Casual'].map(x=>'<option '+(a.employment_type===x?'selected':'')+'>'+x+'</option>').join('')}</select><label data-task-selection ${a.employment_type==='Full-Time'?'':'hidden'} style="align-items:center;gap:8px;flex-wrap:wrap"><input type="checkbox" name="task_selection" style="width:auto;margin:0 6px 0 0" ${a.task_selection_enabled?'checked':''}> Enable Ad Hoc task selection</label><label>Attendance Access</label><select name="enabled"><option value="false">Disabled</option><option value="true" ${a.attendance_enabled?'selected':''}>Enabled</option></select><label>Set / Reset Personal PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="Leave blank to retain existing PIN"><button class="primary">Save Staff</button><p role="status"></p>`;};
-const staffGroup=type=>type==='Casual'?'casual':'full';
+const [rows,defaults]=await Promise.all([
+  client.from('staff_attendance_profiles').select('staff_id,employment_type,attendance_enabled,task_selection_enabled,alias'),
+  client.rpc('staff_register_supervisor_schedules')
+]).then(results=>results.map(unwrap));
+if(token!==generation)return;
+const map=new Map(rows.map(r=>[r.staff_id,r])),schedules=new Map(Object.entries(defaults));
+const staffTypes=[['supervisor','Supervisor'],['full','Full-Time'],['part','Part-Time'],['casual','Casual']];
+const scheduleFields=(schedule,type)=>{
+  const days=new Set(schedule?.days??[1,2,3,4,5]);
+  return `<fieldset class="supervisor-default-hours" data-supervisor-hours ${type==='Supervisor'?'':'hidden disabled'}>
+    <legend>Default Hours</legend><small>Used from the day you save, on scheduled days without a recorded shift. Leave start and finish blank to clear.</small>
+    <div class="supervisor-default-times">
+      <label>Start<input name="default_start" type="time" value="${esc(schedule?.start??'')}"></label>
+      <label>Finish<input name="default_finish" type="time" value="${esc(schedule?.finish??'')}"></label>
+      <label>Break (minutes)<input name="default_break" type="number" min="0" max="1439" step="1" value="${esc(schedule?.break_minutes??'')}"></label>
+    </div>
+    <div class="supervisor-default-days">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((label,i)=>
+      '<label><input type="checkbox" name="default_days" value="'+(i+1)+'" '+(days.has(i+1)?'checked':'')+'>'+label+'</label>').join('')}</div>
+  </fieldset>`;
+};
+const fields=s=>{const a=map.get(s.id)||{};return `<label>Name</label><input name="name" required maxlength="150" value="${esc(s.name||'')}"><label>Alias<input name="alias" maxlength="150" value="${esc(a.alias||'')}" placeholder="Optional name shown on clock-in"></label><label>Status</label><select name="active"><option value="true" ${s.active!==false?'selected':''}>Active</option><option value="false" ${s.active===false?'selected':''}>Inactive</option></select><label>Staff Type</label><select name="employment" required><option value="">Select Staff Type</option>${staffTypes.map(([,x])=>'<option '+(a.employment_type===x?'selected':'')+'>'+x+'</option>').join('')}</select><label data-task-selection ${['Full-Time','Part-Time'].includes(a.employment_type)?'':'hidden'} style="align-items:center;gap:8px;flex-wrap:wrap"><input type="checkbox" name="task_selection" style="width:auto;margin:0 6px 0 0" ${a.task_selection_enabled?'checked':''}> Enable Ad Hoc task selection</label>${scheduleFields(schedules.get(s.id),a.employment_type)}<label>Attendance Access</label><select name="enabled"><option value="false">Disabled</option><option value="true" ${a.attendance_enabled?'selected':''}>Enabled</option></select><label>Set / Reset Personal PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="Leave blank to retain existing PIN"><button class="primary">Save Staff</button><p role="status"></p>`;};
+const staffGroup=type=>staffTypes.find(([,value])=>value===type)?.[0]??'full';
 const staffStatus=(active,type)=>(active?'Active':'Inactive')+' · '+(type||'Not Assigned');
 const staffRow=s=>`<details class="equipment-detail" data-staff-group="${staffGroup(map.get(s.id)?.employment_type)}"><summary><b>${esc(s.name)}</b><span>${esc(staffStatus(s.active,map.get(s.id)?.employment_type))}</span></summary><form data-id="${esc(s.id)}">${fields(s)}</form></details>`;
-app.innerHTML=`<div class="dashboard-heading-row"><h1 class="dashboard-heading">Staff Register</h1><button type="button" class="page-refresh">Refresh</button></div><div class="actions" role="group" aria-label="Staff type" style="margin-bottom:12px"><button type="button" data-staff-tab="full">Full-Time</button><button type="button" data-staff-tab="casual">Casuals</button></div><div class="card"><p id="staffRegisterEmpty" class="muted" hidden>No staff in this category.</p>${staff.map(staffRow).join('')}<details class="card add-recipient"><summary>+ Add New Staff</summary><form>${fields({})}</form></details></div>`;
-function selectStaffTab(tab,updateAddDefaults=true){staffRegisterTab=tab;let count=0;app.querySelectorAll('[data-staff-group]').forEach(d=>{const show=d.dataset.staffGroup===tab;d.hidden=!show;d.style.display=show?'':'none';if(show)count++;});app.querySelectorAll('[data-staff-tab]').forEach(b=>{const active=b.dataset.staffTab===tab;b.classList.toggle('primary',active);b.setAttribute('aria-pressed',String(active));});$('staffRegisterEmpty').hidden=count>0;const add=app.querySelector('.add-recipient form');if(add&&updateAddDefaults){add.elements.employment.value=tab==='casual'?'Casual':'Full-Time';showTaskSelectionSetting(add);}}
-function showTaskSelectionSetting(form){
- const fullTime=form.elements.employment.value==='Full-Time';
- form.querySelector('[data-task-selection]').hidden=!fullTime;
- form.elements.task_selection.disabled=!fullTime;
+app.innerHTML=`<div class="dashboard-heading-row"><h1 class="dashboard-heading">Staff Register</h1><button type="button" class="page-refresh">Refresh</button></div><div class="actions" role="group" aria-label="Staff type" style="margin-bottom:12px">${staffTypes.map(([key,label])=>'<button type="button" data-staff-tab="'+key+'">'+(key==='casual'?'Casuals':label)+'</button>').join('')}</div><div class="card"><p id="staffRegisterEmpty" class="muted" hidden>No staff in this category.</p>${staff.map(staffRow).join('')}<details class="card add-recipient"><summary>+ Add New Staff</summary><form>${fields({})}</form></details></div>`;
+function selectStaffTab(tab,updateAddDefaults=true){staffRegisterTab=tab;let count=0;app.querySelectorAll('[data-staff-group]').forEach(d=>{const show=d.dataset.staffGroup===tab;d.hidden=!show;d.style.display=show?'':'none';if(show)count++;});app.querySelectorAll('[data-staff-tab]').forEach(b=>{const active=b.dataset.staffTab===tab;b.classList.toggle('primary',active);b.setAttribute('aria-pressed',String(active));});$('staffRegisterEmpty').hidden=count>0;const add=app.querySelector('.add-recipient form');if(add&&updateAddDefaults){add.elements.employment.value=staffTypes.find(([key])=>key===tab)?.[1]??'Full-Time';showEmploymentSettings(add);}}
+function showEmploymentSettings(form){
+ const type=form.elements.employment.value,canSelectTasks=['Full-Time','Part-Time'].includes(type);
+ form.querySelector('[data-task-selection]').hidden=!canSelectTasks;
+ form.elements.task_selection.disabled=!canSelectTasks;
+ const schedule=form.querySelector('[data-supervisor-hours]');
+ schedule.hidden=schedule.disabled=type!=='Supervisor';
 }
 app.querySelectorAll('[data-staff-tab]').forEach(b=>b.onclick=()=>selectStaffTab(b.dataset.staffTab));
 function bindStaffForm(form){
- showTaskSelectionSetting(form);
- form.elements.employment.onchange=()=>showTaskSelectionSetting(form);
+ showEmploymentSettings(form);
+ form.elements.employment.onchange=()=>showEmploymentSettings(form);
  form.onsubmit=async event=>{
   event.preventDefault();
   const save=form.querySelector('button'),message=form.querySelector('[role=status]');
   if(save.disabled)return;
   const values=new FormData(form);
-  const payload={p_staff_id:form.dataset.id||null,p_name:values.get('name'),p_alias:values.get('alias'),
+  const start=values.get('default_start'),finish=values.get('default_finish');
+  let schedule=null;
+  if(values.get('employment')==='Supervisor'&&(start||finish)){
+    const days=values.getAll('default_days').map(Number);
+    if(!start||!finish||!days.length){message.textContent='Enter a start, finish, and at least one working day.';return;}
+    schedule={start,finish,break_minutes:Number(values.get('default_break')||0),days};
+  }
+  const payload={p_supervisor_schedule:schedule,p_staff_id:form.dataset.id||null,p_name:values.get('name'),p_alias:values.get('alias'),
     p_active:values.get('active')==='true',p_employment_type:values.get('employment')||null,
     p_enabled:values.get('enabled')==='true',p_pin:values.get('pin')||null,p_task_selection:values.get('task_selection')==='on'};
   save.disabled=true;
   message.textContent='Saving…';
   try{
-   const id=unwrap(await client.rpc('save_staff_attendance_profile',payload));
+   const id=unwrap(await client.rpc('save_staff_register_entry',payload));
    if(token!==generation)return;
    const name=payload.p_name.trim(),alias=payload.p_alias.trim();
    const type=payload.p_employment_type,group=staffGroup(type);
+   schedules.set(id,payload.p_active&&payload.p_enabled?schedule:null);
    if(payload.p_staff_id){
     const row=form.closest('[data-staff-group]');
     const wasVisible=row.dataset.staffGroup===staffRegisterTab;
@@ -2081,7 +2113,7 @@ function bindStaffForm(form){
     selectStaffTab(wasVisible?group:staffRegisterTab,false);
    }else{
     map.set(id,{employment_type:type,attendance_enabled:payload.p_enabled,
-      task_selection_enabled:type==='Full-Time'&&payload.p_task_selection,alias});
+      task_selection_enabled:['Full-Time','Part-Time'].includes(type)&&payload.p_task_selection,alias});
     const add=form.closest('details');
     add.insertAdjacentHTML('beforebegin',staffRow({id,name,active:payload.p_active}));
     bindStaffForm(add.previousElementSibling.querySelector('form'));
