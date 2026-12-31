@@ -294,7 +294,7 @@ function orderedTaskManagerTasks(tasks){
   return [...tasks].sort((a,b)=>priority(a)-priority(b));
 }
 function structuredTaskFields(){return '<div data-task-fields><label>Customer<select name="customer_id" required disabled><option value="">Loading customers…</option></select></label><div data-task-type hidden><label>Type<select name="task_type" disabled><option value="">Select Type</option><option>Container Unloading/Downstacking</option><option>Downstacking/Restacking</option><option>Repacking</option><option>Other</option></select></label></div><div data-unload-type hidden><label>Unload Type<select name="unload_type" disabled><option value="">Select Unload Type</option><option value="40&#39; Hand Unload">40&#39; Hand Unload</option><option value="20&#39; Hand Unload">20&#39; Hand Unload</option></select></label></div><div data-container-number hidden><label>Container Number<input name="container_number" maxlength="100" autocomplete="off" autocapitalize="characters" disabled></label></div><div data-job-name hidden><label>Job Name<input name="job_name" maxlength="150" disabled></label></div><p class="muted" data-task-preview hidden></p><p role="status" data-task-status></p></div>';}
-function setupStructuredTaskForm(form,loadCustomers,submitLabel){
+function setupStructuredTaskForm(form,loadCustomers,submitLabel,initial={}){
   const e=form.elements,submit=form.querySelector('[type=submit]'),status=form.querySelector('[data-task-status]'),preview=form.querySelector('[data-task-preview]');
   let ready=false,submitting=false;
   const visible=(selector,control,on)=>{form.querySelector(selector).hidden=!on;control.disabled=!on;control.required=on;};
@@ -316,6 +316,7 @@ function setupStructuredTaskForm(form,loadCustomers,submitLabel){
     e.customer_id.replaceChildren(new Option('Select Customer',''));
     const warehouse=rows.filter(c=>c.name==='Warehouse'),customers=rows.filter(c=>c.name!=='Warehouse');
     [...warehouse,...customers].forEach(c=>e.customer_id.add(new Option(c.name,c.id)));
+    for(const field of ['customer_id','task_type','unload_type','container_number','job_name'])e[field].value=initial[field]??'';
     ready=true;e.customer_id.disabled=false;status.textContent='';sync();
   }catch(error){status.textContent=error.message+' ';const retry=document.createElement('button');retry.type='button';retry.textContent='Retry';retry.onclick=reload;status.append(retry);}};
   const payload=()=>({customer_id:e.customer_id.value,task_type:e.task_type.value,unload_type:e.unload_type.disabled?null:e.unload_type.value,container_number:e.container_number.disabled?null:e.container_number.value.trim().toUpperCase(),job_name:e.job_name.disabled?null:e.job_name.value.trim()});
@@ -931,7 +932,7 @@ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Melbourne',year
 const names=new Map(staff.map(s=>[s.id,s.name]));
 app.innerHTML='<h1>Adhoc &amp; KPIs</h1><details class="card"><summary><b>Task Manager</b> <span id="adhocCount"></span></summary><div id="adhocTasks"></div><details id="adhocAddPanel" style="border-top:1px solid #dce3e9;padding:12px 0"><summary class="add-task-summary"><b>+ Add Task</b></summary><form id="adhocAdd">'+structuredTaskFields()+'<button type="submit" hidden disabled>Add Task</button></form></details><details id="adhocArchive" style="border-top:1px solid #dce3e9;padding:12px 0"><summary><b>Archived Tasks</b> <span id="adhocArchiveCount"></span></summary><div id="adhocArchivedTasks"></div></details></details><h2>Task Hours</h2><div class="card"><div class="week-nav attendance-day-nav"><button type="button" id="adhocPrev" aria-label="Previous week">‹</button><b id="adhocDateLabel"></b><button type="button" id="adhocNext" aria-label="Next week">›</button><button type="button" id="adhocToday">This Week</button></div></div><div class="grid ts-metrics"><div class="card"><div class="metric" id="adhocWorkers">—</div>Unique Workers</div><div class="card"><div class="metric" id="adhocNum">—</div>Tasks Worked</div><div class="card"><div class="metric" id="adhocHours">—</div>Total Task Hours</div></div><div class="card"><div class="actions" style="margin-bottom:12px"><b style="margin-right:auto;align-self:center">Labour Hours</b><button id="adhocExport" type="button" disabled>Export Excel</button></div><div id="adhocReport" style="overflow-x:auto"></div></div><p id="adhocMsg" role="status"></p>';
 let tasks=[];
-async function listTasks(){tasks=unwrap(await client.from('adhoc_tasks').select('id,name,active,description,reference_type,reference_number,finished_at,order_snapshot,order_references,is_permanent,task_type,unload_type,job_name').order('name'));if(token!==generation)return;$('adhocCount').textContent='('+tasks.filter(t=>t.active&&!t.finished_at).length+' active)';
+async function listTasks(openTaskId=null){tasks=unwrap(await client.from('adhoc_tasks').select('id,name,active,description,reference_type,reference_number,finished_at,order_snapshot,order_references,is_permanent,customer_id,task_type,unload_type,container_number,job_name').order('name'));if(token!==generation)return;$('adhocCount').textContent='('+tasks.filter(t=>t.active&&!t.finished_at).length+' active)';
 const current=$('adhocTasks'), archived=$('adhocArchivedTasks');
 current.replaceChildren();
 archived.replaceChildren();
@@ -963,6 +964,7 @@ for(const t of orderedTaskManagerTasks(tasks)){
     if(orderDetails)body.insertAdjacentHTML('beforeend','<div class="adhoc-task-order-details">'+orderDetails+'</div>');
     body.append(controls);
     row.append(summary,body);
+    row.open=t.id===openTaskId;
     const action=document.createElement('button');
     action.type='button';
     action.textContent=t.active?'Close Task':'Reopen';
@@ -981,8 +983,14 @@ for(const t of orderedTaskManagerTasks(tasks)){
     finish.type='button';
     finish.textContent='Finish Task';
     finish.onclick=()=>finishTask(t);
-    controls.append(action,finish);
-    if(!t.active){
+    if(t.active){
+      const edit=document.createElement('button');
+      edit.type='button';
+      edit.textContent='Edit Task';
+      edit.onclick=()=>editActiveTask(t);
+      controls.append(edit,finish,action);
+    }else{
+      controls.append(action,finish);
       const del=document.createElement('button');
       del.type='button';
       del.textContent='Delete';
@@ -1034,6 +1042,65 @@ if(!archivedCount){
   empty.textContent='No finished tasks yet.';
   archived.append(empty);
 }
+}
+async function loadTaskCustomers(){
+  const rows=unwrap(await client.from('adhoc_customers').select('id,display_name').eq('active',true).order('display_name'));
+  return rows.map(customer=>({id:customer.id,name:customer.display_name}));
+}
+function editActiveTask(task){
+  const dialog=document.createElement('dialog');
+  dialog.style.cssText='width:min(480px,90vw);max-height:85vh;overflow:auto;padding:24px;border:1px solid #dce3e9;border-radius:12px';
+  dialog.setAttribute('aria-labelledby','adhocEditTaskTitle');
+  const structured=!!task.customer_id;
+  dialog.innerHTML='<form><h2 id="adhocEditTaskTitle">Edit Task</h2>'+
+    (structured?structuredTaskFields():'<label>Task Name<input name="task_name" required maxlength="200"></label>')+
+    '<label>Description (optional)<textarea name="description" maxlength="2000" rows="3"></textarea></label>'+
+    '<p role="status" data-edit-message></p><div class="actions"><button type="button" class="cancel">Cancel</button>'+
+    '<button type="submit" class="primary">Save Changes</button></div></form>';
+  const form=dialog.querySelector('form'),message=form.querySelector('[data-edit-message]');
+  const submit=form.querySelector('[type=submit]'),cancel=form.querySelector('.cancel');
+  const editor=structured?setupStructuredTaskForm(form,loadTaskCustomers,'Save Changes',task):null;
+  form.elements.description.value=task.description??'';
+  if(!structured)form.elements.task_name.value=task.name;
+  let saving=false;
+  cancel.onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(saving||submit.disabled||!form.reportValidity())return;
+    const changes=editor?editor.payload():{name:form.elements.task_name.value.trim()};
+    if(!editor&&!changes.name){message.textContent='Enter a task name.';return;}
+    changes.description=form.elements.description.value.trim();
+    saving=true;
+    cancel.disabled=true;
+    if(editor)editor.setBusy(true);else submit.disabled=true;
+    message.textContent='Saving…';
+    try{
+      let request=client.from('adhoc_tasks').update(changes).eq('id',task.id)
+        .eq('active',true).is('finished_at',null).eq('is_permanent',false).eq('name',task.name);
+      for(const field of ['description','customer_id','task_type','unload_type','container_number','job_name']){
+        request=task[field]==null?request.is(field,null):request.eq(field,task[field]);
+      }
+      const updated=unwrap(await request.select('id'));
+      if(!updated.length)throw Error('This task changed. Close the editor and refresh the task list.');
+      dialog.close();
+      if(token===generation){
+        await listTasks(task.id);
+        if(token===generation&&loadedWeek===day)await report();
+      }
+    }catch(error){
+      if(dialog.open)message.textContent=error.message;
+      else if(token===generation)$('adhocMsg').textContent='Task saved, but the page could not refresh: '+error.message;
+    }finally{
+      saving=false;
+      cancel.disabled=false;
+      if(editor)editor.setBusy(false);else submit.disabled=false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  if(editor)void editor.reload();
 }
 function finishTask(task,operation='finish'){
   const closing=operation==='close', editing=operation==='edit_archived';
@@ -1203,7 +1270,7 @@ if(!isTotal){
   averageCell.value=richText.length?{richText}:'—';
   if(note.length)averageCell.note=note.join('\n');
 }
-}const last=rows.length+6;const heavy={style:'medium',color:{argb:'FF000000'}};function outline(r1,c1,r2,c2){for(let r=r1;r<=r2;r++)for(let col=c1;col<=c2;col++){const cell=ws.getCell(r,col);const border={...cell.border};if(r===r1)border.top=heavy;if(r===r2)border.bottom=heavy;if(col===c1)border.left=heavy;if(col===c2)border.right=heavy;cell.border=border;}}outline(1,1,2,lastColumn);for(const col of [1,6,11])outline(3,col,3,col+4);outline(5,1,last,3);for(let col=firstDayColumn;col<=weekTotalColumn;col+=2)outline(5,col,last,col+1);outline(last,1,last,lastColumn);ws.pageSetup.printArea='A1:O'+last;ws.pageSetup.printTitlesRow='1:6';ws.headerFooter.oddFooter='&LSC3SIXTY  |  Adhoc Labour Report&RPage &P of &N';const buffer=await wb.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const link=document.createElement('a');link.href=url;link.download='Adhoc Task Hours '+exportWeek+'.xlsx';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){if(token===generation)$('adhocMsg').textContent=e.message;}finally{if(token===generation)button.disabled=loadedWeek!==day||!groups.size;}};const addForm=$('adhocAdd');const taskForm=setupStructuredTaskForm(addForm,async()=>{const rows=unwrap(await client.from('adhoc_customers').select('id,display_name').eq('active',true).order('display_name'));return rows.map(c=>({id:c.id,name:c.display_name}));},'Add Task');let customersLoaded=false;$('adhocAddPanel').addEventListener('toggle',()=>{if($('adhocAddPanel').open&&!customersLoaded){customersLoaded=true;taskForm.reload();}});addForm.onsubmit=async e=>{e.preventDefault();taskForm.setBusy(true);try{unwrap(await client.from('adhoc_tasks').insert({name:'New task',...taskForm.payload()}));taskForm.reset();$('adhocMsg').textContent='';await listTasks();}catch(err){$('adhocMsg').textContent=err.message;}finally{taskForm.setBusy(false);}};await listTasks();if(token===generation)await refresh();
+}const last=rows.length+6;const heavy={style:'medium',color:{argb:'FF000000'}};function outline(r1,c1,r2,c2){for(let r=r1;r<=r2;r++)for(let col=c1;col<=c2;col++){const cell=ws.getCell(r,col);const border={...cell.border};if(r===r1)border.top=heavy;if(r===r2)border.bottom=heavy;if(col===c1)border.left=heavy;if(col===c2)border.right=heavy;cell.border=border;}}outline(1,1,2,lastColumn);for(const col of [1,6,11])outline(3,col,3,col+4);outline(5,1,last,3);for(let col=firstDayColumn;col<=weekTotalColumn;col+=2)outline(5,col,last,col+1);outline(last,1,last,lastColumn);ws.pageSetup.printArea='A1:O'+last;ws.pageSetup.printTitlesRow='1:6';ws.headerFooter.oddFooter='&LSC3SIXTY  |  Adhoc Labour Report&RPage &P of &N';const buffer=await wb.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const link=document.createElement('a');link.href=url;link.download='Adhoc Task Hours '+exportWeek+'.xlsx';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){if(token===generation)$('adhocMsg').textContent=e.message;}finally{if(token===generation)button.disabled=loadedWeek!==day||!groups.size;}};const addForm=$('adhocAdd');const taskForm=setupStructuredTaskForm(addForm,loadTaskCustomers,'Add Task');let customersLoaded=false;$('adhocAddPanel').addEventListener('toggle',()=>{if($('adhocAddPanel').open&&!customersLoaded){customersLoaded=true;taskForm.reload();}});addForm.onsubmit=async e=>{e.preventDefault();taskForm.setBusy(true);try{unwrap(await client.from('adhoc_tasks').insert({name:'New task',...taskForm.payload()}));taskForm.reset();$('adhocMsg').textContent='';await listTasks();}catch(err){$('adhocMsg').textContent=err.message;}finally{taskForm.setBusy(false);}};await listTasks();if(token===generation)await refresh();
 }
 function payrollSignature(as){return as.slice().sort((a,b)=>a.staff_id.localeCompare(b.staff_id)).map(a=>{const m=a.approved_at.match(/^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d+))?(?:Z|\+00(?::00)?)$/);if(!m)throw Error('Unexpected approval timestamp');return a.staff_id+':'+m[1]+'T'+m[2]+'.'+(m[3]||'').padEnd(6,'0');}).join(',');}
 async function overdueTimesheets(){const cutoff=shiftDay(lastWeek(),7),keys=new Map(),approved=new Set(),byWeek=new Map();for(let offset=0;;offset+=500){const part=unwrap(await client.from('staff_attendance').select('id,staff_id,work_date').lt('work_date',cutoff).order('id').range(offset,offset+499));for(const a of part){const w=shiftDay(a.work_date,-((new Date(a.work_date+'T12:00:00Z').getUTCDay()+6)%7));keys.set(a.staff_id+'|'+w,w);}if(part.length<500)break;}for(let offset=0;;offset+=500){const part=unwrap(await client.from('staff_timesheet_approvals').select('staff_id,week_start,approved_at').lt('week_start',cutoff).order('week_start').order('staff_id').range(offset,offset+499));for(const a of part){approved.add(a.staff_id+'|'+a.week_start);if(!byWeek.has(a.week_start))byWeek.set(a.week_start,[]);byWeek.get(a.week_start).push(a);}if(part.length<500)break;}const leave=unwrap(await client.from('staff_leave_request_dates').select('leave_date,staff_leave_requests!inner(staff_id,status)').eq('staff_leave_requests.status','Approved').lt('leave_date',cutoff));for(const d of leave){const w=shiftDay(d.leave_date,-((new Date(d.leave_date+'T12:00:00Z').getUTCDay()+6)%7));keys.set(d.staff_leave_requests.staff_id+'|'+w,w);}const pending=new Set([...keys].filter(([k])=>!approved.has(k)).map(([,w])=>w));const exports=unwrap(await client.from('staff_payroll_exports').select('week_start,approval_signature'));const sent=new Map(exports.map(x=>[x.week_start,x.approval_signature]));return [...new Set([...pending,...[...byWeek].filter(([w,as])=>sent.get(w)!==payrollSignature(as)).map(([w])=>w)])];}
