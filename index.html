@@ -2044,7 +2044,7 @@ if(active()){const timer=setInterval(()=>{if(!active()){clearInterval(timer);ret
 let staffRegisterTab='supervisor';
 async function renderStaffRegister(token,staff){
 const [rows,defaults]=await Promise.all([
-  client.from('staff_attendance_profiles').select('staff_id,employment_type,attendance_enabled,task_selection_enabled,alias'),
+  client.from('staff_attendance_profiles').select('staff_id,employment_type,attendance_enabled,alias'),
   client.rpc('staff_register_supervisor_schedules')
 ]).then(results=>results.map(unwrap));
 if(token!==generation)return;
@@ -2063,16 +2063,14 @@ const scheduleFields=(schedule,type)=>{
       '<label><input type="checkbox" name="default_days" value="'+(i+1)+'" '+(days.has(i+1)?'checked':'')+'>'+label+'</label>').join('')}</div>
   </fieldset>`;
 };
-const fields=s=>{const a=map.get(s.id)||{};return `<label>Name</label><input name="name" required maxlength="150" value="${esc(s.name||'')}"><label>Alias<input name="alias" maxlength="150" value="${esc(a.alias||'')}" placeholder="Optional name shown on clock-in"></label><label>Status</label><select name="active"><option value="true" ${s.active!==false?'selected':''}>Active</option><option value="false" ${s.active===false?'selected':''}>Inactive</option></select><label>Staff Type</label><select name="employment" required><option value="">Select Staff Type</option>${staffTypes.map(([,x])=>'<option '+(a.employment_type===x?'selected':'')+'>'+x+'</option>').join('')}</select><label data-task-selection ${['Full-Time','Part-Time'].includes(a.employment_type)?'':'hidden'} style="align-items:center;gap:8px;flex-wrap:wrap"><input type="checkbox" name="task_selection" style="width:auto;margin:0 6px 0 0" ${a.task_selection_enabled?'checked':''}> Enable Ad Hoc task selection</label>${scheduleFields(schedules.get(s.id),a.employment_type)}<label>Attendance Access</label><select name="enabled"><option value="false">Disabled</option><option value="true" ${a.attendance_enabled?'selected':''}>Enabled</option></select><label>Set / Reset Personal PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="Leave blank to retain existing PIN"><button class="primary">Save Staff</button><p role="status"></p>`;};
+const fields=s=>{const a=map.get(s.id)||{};return `<label>Name</label><input name="name" required maxlength="150" value="${esc(s.name||'')}"><label>Alias<input name="alias" maxlength="150" value="${esc(a.alias||'')}" placeholder="Optional name shown on clock-in"></label><label>Status</label><select name="active"><option value="true" ${s.active!==false?'selected':''}>Active</option><option value="false" ${s.active===false?'selected':''}>Inactive</option></select><label>Staff Type</label><select name="employment" required><option value="">Select Staff Type</option>${staffTypes.map(([,x])=>'<option '+(a.employment_type===x?'selected':'')+'>'+x+'</option>').join('')}</select>${scheduleFields(schedules.get(s.id),a.employment_type)}<label>Attendance Access</label><select name="enabled"><option value="false">Disabled</option><option value="true" ${a.attendance_enabled?'selected':''}>Enabled</option></select><label>Set / Reset Personal PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="Leave blank to retain existing PIN"><button class="primary">Save Staff</button><p role="status"></p>`;};
 const staffGroup=type=>staffTypes.find(([,value])=>value===type)?.[0]??'full';
 const staffStatus=(active,type)=>(active?'Active':'Inactive')+' · '+(type||'Not Assigned');
 const staffRow=s=>`<details class="equipment-detail" data-staff-group="${staffGroup(map.get(s.id)?.employment_type)}"><summary><b>${esc(s.name)}</b><span>${esc(staffStatus(s.active,map.get(s.id)?.employment_type))}</span></summary><form data-id="${esc(s.id)}">${fields(s)}</form></details>`;
 app.innerHTML=`<div class="dashboard-heading-row"><h1 class="dashboard-heading">Staff Register</h1><button type="button" class="page-refresh">Refresh</button></div><div class="actions" role="group" aria-label="Staff type" style="margin-bottom:12px">${staffTypes.map(([key,label])=>'<button type="button" data-staff-tab="'+key+'">'+(key==='casual'?'Casuals':label)+'</button>').join('')}</div><div class="card"><p id="staffRegisterEmpty" class="muted" hidden>No staff in this category.</p>${staff.map(staffRow).join('')}<details class="card add-recipient"><summary>+ Add New Staff</summary><form>${fields({})}</form></details></div>`;
 function selectStaffTab(tab,updateAddDefaults=true){staffRegisterTab=tab;let count=0;app.querySelectorAll('[data-staff-group]').forEach(d=>{const show=d.dataset.staffGroup===tab;d.hidden=!show;d.style.display=show?'':'none';if(show)count++;});app.querySelectorAll('[data-staff-tab]').forEach(b=>{const active=b.dataset.staffTab===tab;b.classList.toggle('primary',active);b.setAttribute('aria-pressed',String(active));});$('staffRegisterEmpty').hidden=count>0;const add=app.querySelector('.add-recipient form');if(add&&updateAddDefaults){add.elements.employment.value=staffTypes.find(([key])=>key===tab)?.[1]??'Full-Time';showEmploymentSettings(add);}}
 function showEmploymentSettings(form){
- const type=form.elements.employment.value,canSelectTasks=['Full-Time','Part-Time'].includes(type);
- form.querySelector('[data-task-selection]').hidden=!canSelectTasks;
- form.elements.task_selection.disabled=!canSelectTasks;
+ const type=form.elements.employment.value;
  const schedule=form.querySelector('[data-supervisor-hours]');
  schedule.hidden=schedule.disabled=type!=='Supervisor';
 }
@@ -2094,7 +2092,7 @@ function bindStaffForm(form){
   }
   const payload={p_supervisor_schedule:schedule,p_staff_id:form.dataset.id||null,p_name:values.get('name'),p_alias:values.get('alias'),
     p_active:values.get('active')==='true',p_employment_type:values.get('employment')||null,
-    p_enabled:values.get('enabled')==='true',p_pin:values.get('pin')||null,p_task_selection:values.get('task_selection')==='on'};
+    p_enabled:values.get('enabled')==='true',p_pin:values.get('pin')||null,p_task_selection:true};
   save.disabled=true;
   message.textContent='Saving…';
   try{
@@ -2112,8 +2110,7 @@ function bindStaffForm(form){
     if(form.elements.pin.value===(payload.p_pin||''))form.elements.pin.value='';
     selectStaffTab(wasVisible?group:staffRegisterTab,false);
    }else{
-    map.set(id,{employment_type:type,attendance_enabled:payload.p_enabled,
-      task_selection_enabled:['Full-Time','Part-Time'].includes(type)&&payload.p_task_selection,alias});
+    map.set(id,{employment_type:type,attendance_enabled:payload.p_enabled,alias});
     const add=form.closest('details');
     add.insertAdjacentHTML('beforebegin',staffRow({id,name,active:payload.p_active}));
     bindStaffForm(add.previousElementSibling.querySelector('form'));
