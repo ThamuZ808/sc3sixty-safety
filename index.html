@@ -1121,7 +1121,7 @@ function visibleTimesheetWorkers(){
  const showEmpty=$('tsShowEmpty').checked;
  const weekIds=new Set(rows.map(r=>r.staff_id));
  const workers=showEmpty?[...rows,...rosterWithoutHours.filter(r=>!weekIds.has(r.staff_id))]:rows;
- return workers.filter(r=>(showEmpty||relevant(r))&&(filter==='all'||(filter==='casual'?r.employment_type==='Casual':r.employment_type!=='Casual')))
+ return workers.filter(r=>(showEmpty||relevant(r)||(holidayTestEnabled&&r.public_holiday_test?.length))&&(filter==='all'||(filter==='casual'?r.employment_type==='Casual':r.employment_type!=='Casual')))
    .sort((a,b)=>a.name.localeCompare(b.name));
 }
 $('tsShowEmpty').onchange=async event=>{
